@@ -407,6 +407,32 @@ Cada slot aceita dois formatos:
 
 Um slot com material ou encantamento inválido é ignorado individualmente (loga `dungeon.equipment_invalid_item` / `dungeon.equipment_invalid_enchantment`) sem afetar os demais. O equipamento configurado **não dropa** quando o mob morre (drop chance forçado para 0 em todos os slots usados).
 
+`drops` também é **opcional** e só se aplica a mobs `type` (vanilla) — mob `mythic` já tem o sistema nativo de `Drops:` do próprio MythicMobs (com suporte a `mmoitem{...}`), configurado direto no YAML do mob (`plugins/MythicMobs/mobs/`), não usa este recurso. É um item **extra** que aquele mob específico pode dropar ao morrer, além da recompensa de fim de andar (`floors.<n>.rewards`):
+
+```yaml
+floors:
+  1:
+    mobs:
+      - type: ZOMBIE
+        amount: 3
+        drops:
+          - 'mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}'
+          - 'mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1-2,chance=25}'
+          - 'material{type=GOLD_NUGGET,amount=1,chance=10}'
+```
+
+Cada entrada é **uma string** no mesmo estilo `chave{param=valor,...}` já usado nos ingredientes das crafting-stations do MMOItems (`plugins/MMOItems/crafting-stations/*.yml`):
+
+| Chave | Uso |
+|---|---|
+| `mmoitem{type=<TIPO>,id=<ID>,amount=<N>,chance=<C>}` | Item do MMOItems — `type` é o `net.Indyuce.mmoitems.api.Type` (ex.: `MATERIAL`, `SWORD`, `ARMOR`), `id` é o ID do item nesse tipo |
+| `material{type=<MATERIAL>,amount=<N>,chance=<C>}` ou `vanilla{...}` (alias) | Item vanilla puro — `type` é o nome de um `org.bukkit.Material` |
+
+- `amount` — número fixo (`amount=2`) ou faixa `min-max` (`amount=1-3`, sorteada por drop). Padrão `1` se omitido.
+- `chance` — `0`–`100`, cada entrada da lista é rolada **de forma independente** (não é um sorteio único entre as opções — dá pra várias entradas dropar juntas, ou nenhuma). Padrão `100` (sempre dropa) se omitido.
+- Entrada com formato inválido, `type`/`id` inválido, ou item do MMOItems não encontrado é ignorada individualmente e loga um aviso no console (`dungeon.drop_*`) sem afetar as outras entradas.
+- O item dropado cai no chão (`Location#getWorld().dropItemNaturally`) na posição de morte do mob, igual um drop vanilla normal — não vai direto pro inventário do jogador.
+
 **Mob do MythicMobs** — use `mythic` com o nome interno exato do mob (o mesmo definido nos arquivos de config do MythicMobs, ex.: `mythicmobs/Mobs/*.yml`):
 
 ```yaml

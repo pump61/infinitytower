@@ -4,7 +4,7 @@ main: com.eternity.infinitytower.InfinityTower
 api-version: 1.21
 author: Eternity
 depend: [PlaceholderAPI]
-softdepend: [MythicMobs, Citizens, Essentials]
+softdepend: [MythicMobs, Citizens, Essentials, MMOItems, Slimefun]
 
 commands:
   tower:

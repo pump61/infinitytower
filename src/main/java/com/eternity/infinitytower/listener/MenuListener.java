@@ -1,6 +1,7 @@
 package com.eternity.infinitytower.listener;
 
 import com.eternity.infinitytower.InfinityTower;
+import com.eternity.infinitytower.key.ItemRestrictionManager;
 import com.eternity.infinitytower.menu.MenuManager;
 import com.eternity.infinitytower.party.Party;
 import com.eternity.infinitytower.util.TextUtil;
@@ -12,6 +13,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 public final class MenuListener implements Listener {
 
@@ -68,6 +70,59 @@ public final class MenuListener implements Listener {
 
         Party party = plugin.getPartyManager().getParty(player.getUniqueId());
         boolean hasParty = (party != null && party.size() > 1);
+
+        // =========================
+        // MENU BOSS ARENA
+        // =========================
+        // o MenuManager já só mostra, dentro do menu boss, a variante PARTY se
+        // o player tiver party de verdade e a variante SOLO caso contrário -
+        // então aqui é só rotear pro fluxo certo de acordo com o "mode" real
+        // dessa entrada específica, igual os menus solo/party já fazem.
+        if (holder.getType() == MenuManager.MenuType.BOSS) {
+
+            if (mode.equals("PARTY") && hasParty) {
+
+                if (!party.isLeader(player.getUniqueId())) {
+                    player.sendMessage(lang("messages.party_only_leader_start_menu",
+                            "&cApenas o líder da party pode iniciar pelo menu."));
+                    player.closeInventory();
+                    return;
+                }
+
+                if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
+                    player.closeInventory();
+                    return;
+                }
+
+                if (!checkPartyMembersItems(player, party)) {
+                    player.closeInventory();
+                    return;
+                }
+
+                player.closeInventory();
+
+                var session = plugin.getInfinityTowerManager()
+                        .getSessionManager()
+                        .createPartySession(party, dungeonId);
+
+                if (session == null) {
+                    player.sendMessage(lang("messages.party_start_failed",
+                            "&cNão foi possível iniciar a dungeon em party."));
+                }
+
+                return;
+            }
+
+            // sem party (ou dungeon marcada como SOLO): entra sozinho
+            if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
+                player.closeInventory();
+                return;
+            }
+
+            player.closeInventory();
+            plugin.getInfinityTowerManager().startSolo(player, dungeonId);
+            return;
+        }
 
         // =========================
         // MENU SOLO
@@ -128,6 +183,12 @@ public final class MenuListener implements Listener {
                 return;
             }
 
+            // ACCESS: item restrictions de TODOS os membros da party (não só o líder)
+            if (!checkPartyMembersItems(player, party)) {
+                player.closeInventory();
+                return;
+            }
+
             player.closeInventory();
 
             var session = plugin.getInfinityTowerManager()
@@ -153,6 +214,12 @@ public final class MenuListener implements Listener {
     }
 
     private boolean checkAccessAndConsumeIfNeeded(Player player, String dungeonId) {
+
+        ItemRestrictionManager.Violation violation = plugin.getItemRestrictionManager().check(player);
+        if (violation != null) {
+            sendItemViolation(player, violation);
+            return false;
+        }
 
         boolean requireKey = plugin.getKeyManager().requiresKey(dungeonId);
 
@@ -190,14 +257,80 @@ public final class MenuListener implements Listener {
         return true;
     }
 
+    /**
+     * Checa o item-restriction de TODOS os membros online da party (não só
+     * o líder, que já foi checado em checkAccessAndConsumeIfNeeded). Se
+     * algum membro estiver com item bloqueado/acima do limite, avisa o
+     * líder (quem clicou pra iniciar) com o nome de quem está com problema,
+     * avisa o próprio membro também, e bloqueia a entrada de todo mundo.
+     */
+    private boolean checkPartyMembersItems(Player leader, Party party) {
+        for (UUID memberId : party.getMembers()) {
+            if (memberId.equals(leader.getUniqueId())) continue;
+
+            Player member = plugin.getServer().getPlayer(memberId);
+            if (member == null || !member.isOnline()) continue;
+
+            ItemRestrictionManager.Violation violation = plugin.getItemRestrictionManager().check(member);
+            if (violation == null) continue;
+
+            String itemName = ItemRestrictionManager.friendlyName(violation.material);
+
+            if (violation.kind == ItemRestrictionManager.Violation.Kind.BLOCKED) {
+                leader.sendMessage(apply(
+                        lang("messages.party_member_item_blocked",
+                                "&c{player} não pode entrar: está com &f{item} &c(bloqueado nessa dungeon)."),
+                        Map.of("{player}", member.getName(), "{item}", itemName)
+                ));
+            } else {
+                leader.sendMessage(apply(
+                        lang("messages.party_member_item_limit_exceeded",
+                                "&c{player} não pode entrar: tem &f{have}x {item} &c(máximo permitido: &f{max}x&c)."),
+                        Map.of(
+                                "{player}", member.getName(),
+                                "{item}", itemName,
+                                "{max}", String.valueOf(violation.max),
+                                "{have}", String.valueOf(violation.have)
+                        )
+                ));
+            }
+
+            sendItemViolation(member, violation);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void sendItemViolation(Player player, ItemRestrictionManager.Violation violation) {
+        String itemName = ItemRestrictionManager.friendlyName(violation.material);
+
+        if (violation.kind == ItemRestrictionManager.Violation.Kind.BLOCKED) {
+            player.sendMessage(apply(
+                    lang("messages.item_blocked", "&cVocê não pode entrar com &f{item} &cnessa dungeon."),
+                    Map.of("{item}", itemName)
+            ));
+        } else {
+            player.sendMessage(apply(
+                    lang("messages.item_limit_exceeded",
+                            "&cVocê só pode entrar com até &f{max}x {item} &c(você tem &f{have}x&c)."),
+                    Map.of(
+                            "{item}", itemName,
+                            "{max}", String.valueOf(violation.max),
+                            "{have}", String.valueOf(violation.have)
+                    )
+            ));
+        }
+    }
+
     private String lang(String path, String def) {
-        return TextUtil.color(plugin.getLang().getString(path, def));
+        return TextUtil.color(TextUtil.withIcon(plugin.getLang().getString(path, def)));
     }
 
     private String apply(String msg, Map<String, String> vars) {
         if (msg == null) return "";
         String out = msg;
         for (var e : vars.entrySet()) out = out.replace(e.getKey(), e.getValue());
-        return TextUtil.color(out);
+        return TextUtil.color(TextUtil.withIcon(out));
     }
 }

@@ -73,7 +73,7 @@ public final class CommandWhitelistListener implements Listener {
     }
 
     private String msg(String path, String def) {
-        return TextUtil.color(plugin.getLang().getString(path, def));
+        return TextUtil.color(TextUtil.withIcon(plugin.getLang().getString(path, def)));
     }
 
     private static final class Cmd {

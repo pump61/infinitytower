@@ -51,6 +51,11 @@ public final class MainMenuListener implements Listener {
             mm.openPartyMenu(p);
             return;
         }
+
+        if (slot == holder.getBossSlot()) {
+            mm.openBossMenu(p);
+            return;
+        }
     }
 
     @EventHandler(ignoreCancelled = true)

@@ -55,6 +55,10 @@ messages:
   need_key_to_enter: "&cVocê precisa da chave para entrar nessa torre."
   enter_cooldown: "&cAguarde &f{seconds}s &cpara entrar novamente."
   enter_daily_limit: "&cVocê atingiu o limite diário dessa torre."
+  item_blocked: "&cVocê não pode entrar com &f{item} &cnessa dungeon."
+  item_limit_exceeded: "&cVocê só pode entrar com até &f{max}x {item} &c(você tem &f{have}x&c)."
+  party_member_item_blocked: "&c{player} não pode entrar: está com &f{item} &c(bloqueado nessa dungeon)."
+  party_member_item_limit_exceeded: "&c{player} não pode entrar: tem &f{have}x {item} &c(máximo permitido: &f{max}x&c)."
 
   player_offline: "&cJogador offline: &f{player}"
   key_not_configured: "&cEssa dungeon não tem access.key configurado: &f{dungeon}"
@@ -116,6 +120,13 @@ party:
   party_invite_expired: "&cEsse convite expirou."
   party_invite_expired_inviter: "&c{player} não aceitou o convite a tempo."
   party_invite_expired_target: "&7Convite de party de &f{player} &7expirou."
+  party_invite_declined_target: "&7Você recusou o convite de &f{player}&7."
+  party_invite_declined_inviter: "&c{player} recusou seu convite."
+  party_invite_click_lead: "&7Clique para "
+  party_invite_button_accept: "&f􏾱 "
+  party_invite_button_decline: "&f􏾰"
+  party_invite_hover_accept: "&7Clique para &aaceitar &7este convite."
+  party_invite_hover_decline: "&7Clique para &crecusar &7este convite."
   party_player_joined: "&a{player} entrou na party. &7({size}/{max})"
   party_player_left: "&e{player} saiu da party. &7({size}/{max})"
   party_you_left: "&eVocê saiu da party."
@@ -128,6 +139,13 @@ party:
   player_not_leader: "&cEsse jogador não é líder da party."
   usage_kick: "&cUse: &f/tower kick <player>"
   usage_disband: "&cUse: &f/tower disband"
+
+placeholders:
+  party_status_none: "&7Sem party"
+  party_status_1: "&#00FF7F{size}&7/&f{max}"
+  party_status_2: "&e{size}&7/&f{max}"
+  party_status_3: "&6{size}&7/&f{max}"
+  party_status_4: "&c{size}&7/&f{max}"
 
 usage:
   invite: "&cUse: &f/tower invite <player>"
@@ -146,6 +164,7 @@ help:
   stats: "&f/tower stats &7- ver suas estatísticas"
   invite: "&f/tower invite <player> &7- convidar para party"
   accept: "&f/tower accept &7- aceitar convite de party"
+  deny: "&f/tower deny &7- recusar convite de party"
   leave: "&f/tower leave &7- sair da dungeon"
   top: "&f/tower top <wins|time|floor> <dungeonId> [limit] &7- ranking da torre"
   record: "&f/tower record <dungeonId> &7- recordes (player e party)"

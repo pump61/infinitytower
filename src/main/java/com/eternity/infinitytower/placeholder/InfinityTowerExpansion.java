@@ -3,6 +3,8 @@ package com.eternity.infinitytower.placeholder;
 import com.eternity.infinitytower.InfinityTower;
 import com.eternity.infinitytower.database.PlayerStatsRepository;
 import com.eternity.infinitytower.database.TowerStatsRepository;
+import com.eternity.infinitytower.party.Party;
+import com.eternity.infinitytower.util.TextUtil;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -43,6 +45,29 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
         if (params == null) return "";
 
         params = params.toLowerCase(Locale.ROOT).trim();
+
+        // =========================
+        // PARTY STATUS (scoreboard: "2/4" ou "Sem party")
+        // %infinitytower_party_status%
+        // =========================
+        if (params.equals("party_status")) {
+            if (p == null || p.getUniqueId() == null) return "";
+
+            if (plugin.getPartyManager() == null) return "";
+
+            Party party = plugin.getPartyManager().getParty(p.getUniqueId());
+            if (party == null) {
+                return TextUtil.color(plugin.getLang().getString(
+                        "placeholders.party_status_none", "&7Sem party"));
+            }
+
+            int size = Math.max(1, Math.min(4, party.size()));
+            String raw = plugin.getLang().getString(
+                    "placeholders.party_status_" + size, "&f{size}&7/&f{max}");
+            raw = raw.replace("{size}", String.valueOf(party.size()))
+                    .replace("{max}", String.valueOf(plugin.getPartyManager().getMaxSize()));
+            return TextUtil.color(raw);
+        }
 
         // =========================
         // PLAYER GLOBAL STATS

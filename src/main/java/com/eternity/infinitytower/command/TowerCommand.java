@@ -194,6 +194,11 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                         return true;
                     }
 
+                    case "deny", "decline" -> {
+                        plugin.getPartyManager().decline(player);
+                        return true;
+                    }
+
                     case "leave" -> {
                         // ✅ sair da PARTY — também sincroniza com uma dungeon em andamento
                         // (se líder da sessão, encerra pra todo mundo; se membro, sai sozinho)
@@ -279,6 +284,17 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
 
                 Player player = (Player) sender;
                 plugin.getPartyManager().accept(player);
+                return true;
+            }
+
+            case "deny", "decline" -> {
+                if (!isPlayer) {
+                    sender.sendMessage(lang("messages.only_players", "&cApenas jogadores podem usar este comando."));
+                    return true;
+                }
+
+                Player player = (Player) sender;
+                plugin.getPartyManager().decline(player);
                 return true;
             }
 
@@ -689,9 +705,8 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                             return true;
                         }
 
-                        File dungeonsFolder = new File(plugin.getDataFolder(), "dungeons");
-                        File file = new File(dungeonsFolder, dungeonId + ".yml");
-                        if (!file.exists()) {
+                        File file = plugin.getDungeonRegistry().getDungeonFile(dungeonId);
+                        if (file == null || !file.exists()) {
                             p.sendMessage(apply(lang("setup.dungeon_not_found", "&cDungeon não encontrada: &f{dungeon}"),
                                     Map.of("{dungeon}", dungeonId)));
                             return true;
@@ -804,6 +819,72 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                         setLocationSection(sc.cfg, sc.prefix + "floors." + floorArg + ".floor_spawn", p.getLocation());
                         p.sendMessage(apply(lang("setup.floor_spawn_set", "&aSpawn do andar &f{floor}&a setado. &7({loc})"),
                                 Map.of("{floor}", String.valueOf(floorArg), "{loc}", fmt(p.getLocation()))));
+                        return true;
+                    }
+
+                    case "addfloorspawn" -> {
+                        if (!(sender instanceof Player p)) return true;
+                        SetupContext sc = setups.get(p.getUniqueId());
+                        if (sc == null) {
+                            p.sendMessage(lang("setup.save_not_in_setup", "&cVocê não está em setup."));
+                            return true;
+                        }
+
+                        if (args.length < 3) {
+                            p.sendMessage(lang("setup.usage_addfloorspawn", "&cUse: &f/tower admin addfloorspawn <floor>"));
+                            return true;
+                        }
+
+                        int floorArg;
+                        try { floorArg = Integer.parseInt(args[2]); }
+                        catch (Exception e) {
+                            p.sendMessage(lang("setup.floor_invalid", "&cFloor inválido."));
+                            return true;
+                        }
+                        if (floorArg < 1) floorArg = 1;
+
+                        String path = sc.prefix + "floors." + floorArg + ".floor_spawn";
+                        List<Map<?, ?>> raw = sc.cfg.getMapList(path);
+                        List<Map<String, Object>> list = new ArrayList<>();
+                        for (Map<?, ?> m : raw) list.add(new HashMap<>((Map<String, Object>) m));
+                        list.add(locMap(p.getLocation()));
+                        sc.cfg.set(path, list);
+
+                        p.sendMessage(apply(lang("setup.floor_spawn_added",
+                                        "&aPonto adicionado ao spawn do andar &f{floor}&a. &7({loc}) &7Total: &f{total}"),
+                                Map.of("{floor}", String.valueOf(floorArg), "{loc}", fmt(p.getLocation()), "{total}", String.valueOf(list.size()))));
+
+                        if (list.size() == 1) {
+                            p.sendMessage(lang("setup.floor_spawn_added_hint_single",
+                                    "&7(1 ponto só = todo mundo cai junto, igual sempre foi. Adicione mais pontos pra distribuir a party.)"));
+                        }
+                        return true;
+                    }
+
+                    case "clearfloorspawn" -> {
+                        if (!(sender instanceof Player p)) return true;
+                        SetupContext sc = setups.get(p.getUniqueId());
+                        if (sc == null) {
+                            p.sendMessage(lang("setup.save_not_in_setup", "&cVocê não está em setup."));
+                            return true;
+                        }
+
+                        if (args.length < 3) {
+                            p.sendMessage(lang("setup.usage_clearfloorspawn", "&cUse: &f/tower admin clearfloorspawn <floor>"));
+                            return true;
+                        }
+
+                        int floorArg;
+                        try { floorArg = Integer.parseInt(args[2]); }
+                        catch (Exception e) {
+                            p.sendMessage(lang("setup.floor_invalid", "&cFloor inválido."));
+                            return true;
+                        }
+                        if (floorArg < 1) floorArg = 1;
+
+                        sc.cfg.set(sc.prefix + "floors." + floorArg + ".floor_spawn", new ArrayList<>());
+                        p.sendMessage(apply(lang("setup.floor_spawn_cleared", "&eSpawn do andar &f{floor} &elimpo."),
+                                Map.of("{floor}", String.valueOf(floorArg))));
                         return true;
                     }
 
@@ -1034,7 +1115,9 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
             p.sendMessage(TextUtil.color("&f/tower admin addspawn solo|members"));
             p.sendMessage(TextUtil.color("&f/tower admin clearspawns solo|members"));
             p.sendMessage(TextUtil.color("&f/tower admin setreturn"));
-            p.sendMessage(TextUtil.color("&f/tower admin setfloorspawn <floor>"));
+            p.sendMessage(TextUtil.color("&f/tower admin setfloorspawn <floor> &7- 1 ponto só (todos juntos)"));
+            p.sendMessage(TextUtil.color("&f/tower admin addfloorspawn <floor> &7- soma ponto (distribui a party)"));
+            p.sendMessage(TextUtil.color("&f/tower admin clearfloorspawn <floor>"));
             p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor>"));
             p.sendMessage(TextUtil.color("&f/tower admin save &7/ &f/tower admin cancel"));
 
@@ -1056,6 +1139,9 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(TextUtil.color("&f/tower admin addspawn solo|members"));
         p.sendMessage(TextUtil.color("&f/tower admin clearspawns solo|members"));
         p.sendMessage(TextUtil.color("&f/tower admin setreturn"));
+        p.sendMessage(TextUtil.color("&f/tower admin setfloorspawn <floor> &7- 1 ponto só (todos juntos)"));
+        p.sendMessage(TextUtil.color("&f/tower admin addfloorspawn <floor> &7- soma ponto (distribui a party)"));
+        p.sendMessage(TextUtil.color("&f/tower admin clearfloorspawn <floor>"));
         p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor>"));
         p.sendMessage(TextUtil.color("&f/tower admin save &7/ &f/tower admin cancel"));
 
@@ -1098,6 +1184,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
             root.add("party");
             root.add("invite"); // alias
             root.add("accept"); // alias
+            root.add("deny"); // alias
             root.add("leave");  // dungeon leave
             root.add("top");
             root.add("record");
@@ -1114,7 +1201,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
         // ✅ party
         if (sub.equals("party")) {
             if (args.length == 2) {
-                return filter(List.of("invite", "accept", "leave", "disband", "promote", "kick"), args[1]);
+                return filter(List.of("invite", "accept", "deny", "leave", "disband", "promote", "kick"), args[1]);
             }
             if (args.length == 3) {
                 String a = args[1].toLowerCase(Locale.ROOT);
@@ -1217,7 +1304,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                 return filter(List.of(
                         "reload", "list", "create", "menu",
                         "setup", "where", "setspawn", "addspawn", "clearspawns",
-                        "setreturn", "setfloorspawn", "mobspawn", "save", "cancel"
+                        "setreturn", "setfloorspawn", "addfloorspawn", "clearfloorspawn", "mobspawn", "save", "cancel"
                 ), args[1]);
             }
 
@@ -1238,7 +1325,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                 if (a.equals("clearspawns")) return filter(List.of("solo", "members"), args[2]);
 
                 if (a.equals("mobspawn")) return filter(List.of("add", "set", "clear"), args[2]);
-                if (a.equals("setfloorspawn")) {
+                if (a.equals("setfloorspawn") || a.equals("addfloorspawn") || a.equals("clearfloorspawn")) {
                     return filter(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"), args[2]);
                 }
             }
@@ -1323,14 +1410,14 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
     // =========================
 
     private String lang(String path, String def) {
-        return TextUtil.color(plugin.getLang().getString(path, def));
+        return TextUtil.color(TextUtil.withIcon(plugin.getLang().getString(path, def)));
     }
 
     private String apply(String msg, Map<String, String> vars) {
         if (msg == null) return "";
         String out = msg;
         for (var e : vars.entrySet()) out = out.replace(e.getKey(), e.getValue());
-        return out;
+        return TextUtil.color(TextUtil.withIcon(out));
     }
 
     private String colorVar(String s) {

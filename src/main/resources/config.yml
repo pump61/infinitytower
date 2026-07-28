@@ -57,6 +57,23 @@ dungeon:
     - "r"
 
   # =========================
+  # Bloqueio/limite de itens ao ENTRAR na dungeon (solo ou líder da party).
+  # Evita abuso de packs de maçãs douradas encantadas, elytra, chorus fruit,
+  # pérola do end, etc. "blocked" barra o item completamente; "limits" deixa
+  # entrar com até X unidades somadas de todas as stacks daquele material.
+  # =========================
+  item_restrictions:
+    enabled: true
+    blocked:
+      - ENCHANTED_GOLDEN_APPLE
+      - ELYTRA
+      - CHORUS_FRUIT
+      - ENDER_PEARL
+    limits:
+      GOLDEN_APPLE: 32
+      TOTEM_OF_UNDYING: 2
+
+  # =========================
   # MENU PRINCIPAL (27 SLOTS)
   # =========================
 main-menu:
@@ -83,6 +100,14 @@ main-menu:
       name: "&6&lDUNGEON PARTY"
       lore:
         - "&7Clique para jogar com sua party."
+      custom_model_data: 0
+    boss:
+      slot: 13
+      material: NETHER_STAR
+      name: "&c&lBOSS ARENA"
+      lore:
+        - "&7Enfrente um chefe poderoso."
+        - "&7Sozinho ou com sua party."
       custom_model_data: 0
 
 # OBS: o menu de estatísticas (/tower stats) é configurado em menus.yml

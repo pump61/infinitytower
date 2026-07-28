@@ -182,3 +182,59 @@ menus:
         - "&eClique para entrar!"
       custom_model_data: 0
       hide_attributes: true
+
+
+  boss:
+    title: "&8Boss Arena"
+    size: 27
+
+    filler:
+      enabled: true
+      material: "BLACK_STAINED_GLASS_PANE"
+      name: " "
+      lore: []
+      custom_model_data: 0
+      hide_attributes: true
+
+    static-items:
+      info:
+        enabled: true
+        slot: 4
+        material: "NETHER_STAR"
+        name: "&c&lINFORMAÇÕES"
+        lore:
+          - ""
+          - "&7Enfrente um chefe poderoso."
+          - "&7Sozinho ou com sua party — é automático."
+        hide_attributes: true
+
+    leave:
+      enabled: true
+      slot: 22
+      material: "BARRIER"
+      name: "&c&lSAIR"
+      lore:
+        - "&7Clique para fechar."
+      hide_attributes: true
+
+    dungeon-slots:
+      - 10
+      - 11
+      - 12
+      - 13
+      - 14
+      - 15
+      - 16
+
+    dungeon-item:
+      material: "NETHER_STAR"
+      amount: 1
+      name: "&c&l{display}"
+      lore:
+        - ""
+        - "&7Modo: &f{mode}"
+        - "&7Andares: &f{max_floors}"
+        - ""
+        - "&eClique para entrar!"
+      custom_model_data: 0
+      hide_attributes: true

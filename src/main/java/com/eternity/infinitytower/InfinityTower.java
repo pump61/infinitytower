@@ -17,6 +17,7 @@ import com.eternity.infinitytower.listener.TowerMobListener;
 import com.eternity.infinitytower.listener.TowerSessionListener;
 import com.eternity.infinitytower.listener.TowerSpawnListener;
 import com.eternity.infinitytower.key.AccessLimiter;
+import com.eternity.infinitytower.key.ItemRestrictionManager;
 import com.eternity.infinitytower.key.KeyManager;
 import com.eternity.infinitytower.log.RunLogger;
 import com.eternity.infinitytower.manager.PartyManager;
@@ -51,6 +52,7 @@ public final class InfinityTower extends JavaPlugin {
 
     private KeyManager keyManager;
     private AccessLimiter accessLimiter;
+    private ItemRestrictionManager itemRestrictionManager;
 
     private TowerStatsRepository towerStatsRepository;
     private RunHistoryRepository runHistoryRepository;
@@ -197,6 +199,7 @@ public final class InfinityTower extends JavaPlugin {
 
         keyManager = new KeyManager(this);
         accessLimiter = new AccessLimiter(this);
+        itemRestrictionManager = new ItemRestrictionManager(this);
 
         towerStatsRepository = new TowerStatsRepository(this);
         runHistoryRepository = new RunHistoryRepository(this);
@@ -302,6 +305,10 @@ public final class InfinityTower extends JavaPlugin {
 
     public AccessLimiter getAccessLimiter() {
         return accessLimiter;
+    }
+
+    public ItemRestrictionManager getItemRestrictionManager() {
+        return itemRestrictionManager;
     }
 
     public RunLogger getRunLogger() {

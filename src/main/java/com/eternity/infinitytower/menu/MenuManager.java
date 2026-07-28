@@ -20,7 +20,7 @@ import java.util.*;
 
 public final class MenuManager {
 
-    public enum MenuType { SOLO, PARTY }
+    public enum MenuType { SOLO, PARTY, BOSS }
 
     private final InfinityTower plugin;
 
@@ -58,7 +58,7 @@ public final class MenuManager {
             ));
 
             Inventory inv = Bukkit.createInventory(
-                    new MainMenuHolder(-1, -1),
+                    new MainMenuHolder(-1, -1, -1),
                     27,
                     TextUtil.color(mainMenuFallbackTitle())
             );
@@ -72,8 +72,9 @@ public final class MenuManager {
         size = clampToInventorySize(size);
 
         // lê slots dos botões (defaults)
-        int soloSlot = 12;
-        int partySlot = 14;
+        int soloSlot = 11;
+        int partySlot = 15;
+        int bossSlot = 13;
 
         ConfigurationSection buttons = main.getConfigurationSection("buttons");
         if (buttons != null) {
@@ -82,9 +83,12 @@ public final class MenuManager {
 
             ConfigurationSection party = buttons.getConfigurationSection("party");
             if (party != null) partySlot = party.getInt("slot", partySlot);
+
+            ConfigurationSection boss = buttons.getConfigurationSection("boss");
+            if (boss != null) bossSlot = boss.getInt("slot", bossSlot);
         }
 
-        MainMenuHolder holder = new MainMenuHolder(soloSlot, partySlot);
+        MainMenuHolder holder = new MainMenuHolder(soloSlot, partySlot, bossSlot);
         Inventory inv = Bukkit.createInventory(holder, size, title);
 
         /*
@@ -157,9 +161,22 @@ public final class MenuManager {
             } else {
                 boolean enabled = party.getBoolean("enabled", true);
                 if (enabled) {
-                    int slot = party.getInt("slot", 14);
+                    int slot = party.getInt("slot", 15);
                     if (slot >= 0 && slot < size) {
                         ItemStack item = buildItem(party, null);
+                        if (item != null) inv.setItem(slot, item);
+                    }
+                }
+            }
+
+            // BOSS ARENA
+            ConfigurationSection boss = buttons.getConfigurationSection("boss");
+            if (boss != null) {
+                boolean enabled = boss.getBoolean("enabled", true);
+                if (enabled) {
+                    int slot = boss.getInt("slot", 13);
+                    if (slot >= 0 && slot < size) {
+                        ItemStack item = buildItem(boss, null);
                         if (item != null) inv.setItem(slot, item);
                     }
                 }
@@ -197,6 +214,10 @@ public final class MenuManager {
         openMenu(player, MenuType.PARTY);
     }
 
+    public void openBossMenu(Player player) {
+        openMenu(player, MenuType.BOSS);
+    }
+
     public boolean isTowerMenu(Inventory inv) {
         return inv != null && inv.getHolder() instanceof TowerMenuHolder;
     }
@@ -210,8 +231,12 @@ public final class MenuManager {
     private void openMenu(Player player, MenuType type) {
 
         // Mantive compatível com o que você já usa:
-        // menus.solo / menus.party
-        String path = (type == MenuType.SOLO) ? "menus.solo" : "menus.party";
+        // menus.solo / menus.party / menus.boss
+        String path = switch (type) {
+            case SOLO -> "menus.solo";
+            case PARTY -> "menus.party";
+            case BOSS -> "menus.boss";
+        };
         ConfigurationSection sec = menus.getConfigurationSection(path);
 
         if (sec == null) {
@@ -329,6 +354,16 @@ public final class MenuManager {
         List<String> dungeonIds = new ArrayList<>(plugin.getDungeonRegistry().getDungeonIds());
         Collections.sort(dungeonIds);
 
+        // ✅ pro menu BOSS: mostra a variante PARTY se o player já está numa
+        // party de verdade (2+ membros), senão mostra a variante SOLO - o
+        // jogador não escolhe manualmente, é auto-detectado igual o resto
+        // do plugin já faz pra entrar solo numa dungeon PARTY.
+        boolean viewerHasParty = false;
+        if (type == MenuType.BOSS) {
+            com.eternity.infinitytower.party.Party party = plugin.getPartyManager().getParty(player.getUniqueId());
+            viewerHasParty = (party != null && party.size() > 1);
+        }
+
         int placed = 0;
 
         for (String dungeonId : dungeonIds) {
@@ -338,12 +373,26 @@ public final class MenuManager {
             FileConfiguration d = plugin.getDungeonRegistry().getDungeon(dungeonId);
             if (d == null) continue;
 
-            String mode = d.getString("mode", "SOLO").toUpperCase(Locale.ROOT);
+            // ✅ dungeon com access.key mal configurada fica escondida do menu
+            // (erro já foi logado no console durante o reload)
+            if (!plugin.getDungeonRegistry().isValidForMenu(dungeonId)) continue;
 
-            if (type == MenuType.SOLO) {
-                if (!mode.equals("SOLO")) continue;
-            } else {
-                if (!mode.equals("PARTY")) continue;
+            String mode = d.getString("mode", "SOLO").toUpperCase(Locale.ROOT);
+            String category = d.getString("category", "TOWER").toUpperCase(Locale.ROOT);
+            boolean isBossDungeon = category.equals("BOSS");
+
+            switch (type) {
+                case SOLO -> {
+                    if (isBossDungeon || !mode.equals("SOLO")) continue;
+                }
+                case PARTY -> {
+                    if (isBossDungeon || !mode.equals("PARTY")) continue;
+                }
+                case BOSS -> {
+                    if (!isBossDungeon) continue;
+                    String wantMode = viewerHasParty ? "PARTY" : "SOLO";
+                    if (!mode.equals(wantMode)) continue;
+                }
             }
 
             int slot = usableSlots.get(placed);
@@ -646,10 +695,12 @@ public final class MenuManager {
 
         private final int soloSlot;
         private final int partySlot;
+        private final int bossSlot;
 
-        public MainMenuHolder(int soloSlot, int partySlot) {
+        public MainMenuHolder(int soloSlot, int partySlot, int bossSlot) {
             this.soloSlot = soloSlot;
             this.partySlot = partySlot;
+            this.bossSlot = bossSlot;
         }
 
         public int getSoloSlot() {
@@ -658,6 +709,10 @@ public final class MenuManager {
 
         public int getPartySlot() {
             return partySlot;
+        }
+
+        public int getBossSlot() {
+            return bossSlot;
         }
 
         @Override

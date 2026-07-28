@@ -14,9 +14,17 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 
+import net.Indyuce.mmoitems.MMOItems;
+import net.Indyuce.mmoitems.api.Type;
+
+import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
+
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class DungeonSession {
 
@@ -40,6 +48,13 @@ public final class DungeonSession {
     private final Set<UUID> mobs = new HashSet<>();
     private final List<Location> floorSpawnPoints = new ArrayList<>();
 
+    // ✅ mob (vanilla type: X OU mythic: X) -> entrada "mobs" da config do andar de
+    // onde ele veio, usado pra rolar a tabela "drops:" desse mob quando ele morre.
+    // Vale pros dois tipos: o "drops:" daqui é próprio do InfinityTower (não é o
+    // Drops: nativo do MythicMobs), então funciona igual pra mob vanilla ou mythic
+    // e consegue dar item de QUALQUER plugin (mmoitem, slimefun, vanilla).
+    private final Map<UUID, Map<?, ?>> vanillaMobEntries = new HashMap<>();
+
     private int monitorTaskId = -1;
 
     // ✅ morreu nesse andar (não recebe recompensa desse andar)
@@ -50,6 +65,11 @@ public final class DungeonSession {
 
     // ✅ fallback (se precisar)
     private Location towerEntrySpawn = null;
+
+    // ✅ local do andar atual, usado só pra limpar itens largados no chão (drop de
+    // mob/recompensa) quando a run troca de andar ou termina - evita item de uma
+    // run anterior "sobrando" na arena pra próxima run/dungeon que usar o mesmo local.
+    private Location currentFloorSpawn = null;
 
     // =========================
     // RUN / DB META
@@ -202,6 +222,22 @@ public final class DungeonSession {
         return TextUtil.color(s);
     }
 
+    // ✅ mensagem completa de chat/broadcast (não usar em actionbar/título) -
+    // coloca o ícone (mesma cor da mensagem) na frente.
+    private String fullMsg(String key, String def) {
+        return fullMsg(key, def, null);
+    }
+
+    private String fullMsg(String key, String def, Map<String, String> vars) {
+        String s = langRaw("messages." + key, def);
+        if (vars != null) {
+            for (var e : vars.entrySet()) {
+                s = s.replace("{" + e.getKey() + "}", e.getValue() == null ? "" : e.getValue());
+            }
+        }
+        return TextUtil.color(TextUtil.withIcon(s));
+    }
+
     private String log(String key, String def) {
         return langRaw("logs." + key, def);
     }
@@ -343,7 +379,7 @@ public final class DungeonSession {
 
     private void failDungeonAllDead() {
         if (ended) return;
-        broadcast(msg("dungeon_all_dead", "&cTodos morreram. A dungeon falhou!"));
+        broadcast(fullMsg("dungeon_all_dead", "&cTodos morreram. A dungeon falhou!"));
         end(EndReason.ERROR);
     }
 
@@ -473,7 +509,7 @@ public final class DungeonSession {
     public void start() {
         final FileConfiguration dungeonCfg = dungeon();
         if (dungeonCfg == null) {
-            broadcast(msg("dungeon_not_found", "&cDungeon não encontrada: &f{dungeon}", Map.of("dungeon", dungeonId)));
+            broadcast(fullMsg("dungeon_not_found", "&cDungeon não encontrada: &f{dungeon}", Map.of("dungeon", dungeonId)));
             end(EndReason.ERROR);
             return;
         }
@@ -544,26 +580,50 @@ public final class DungeonSession {
         clearTrackedMobs();
         mobs.clear();
         floorSpawnPoints.clear();
+        vanillaMobEntries.clear();
 
         deadThisFloor.clear();
 
         // ✅ floors.<n>.floor_spawn (opcional): teleporta todo mundo pra um local
         // diferente nesse andar, simulando troca de arena/sala ao "subir" de andar.
         // Se não configurado, mantém o spawn de entrada (comportamento de sempre).
-        Location floorSpawn = readArenaLocationSection(d, "floors." + floor + ".floor_spawn");
+        // Aceita tanto UM ponto único (mapa world/x/y/z/yaw/pitch, comportamento de
+        // sempre - todo mundo cai no mesmo lugar) quanto uma LISTA de pontos (cada
+        // jogador online cai num ponto diferente da lista, na ordem de `players`,
+        // repetindo do início se tiver mais jogador que ponto).
+        List<Location> floorSpawnList = readArenaLocationList(d, "floors." + floor + ".floor_spawn");
+        Location floorSpawn = !floorSpawnList.isEmpty() ? floorSpawnList.get(0) : null;
 
-        forEachOnline(p -> {
-            Location entry = floorSpawn != null ? floorSpawn : entrySpawnByPlayer.get(p.getUniqueId());
-            if (entry == null) entry = (towerEntrySpawn != null ? towerEntrySpawn : getFallbackSpawn());
+        Location cleanupCenter = floorSpawn != null ? floorSpawn : towerEntrySpawn;
+        clearGroundItems(cleanupCenter);
+        currentFloorSpawn = cleanupCenter;
 
-            forceAliveState(p);
-            if (entry != null) p.teleport(entry);
-        });
+        if (floorSpawnList.size() > 1) {
+            int i = 0;
+            for (UUID pid : new ArrayList<>(players)) {
+                Player p = Bukkit.getPlayer(pid);
+                if (p == null || !p.isOnline()) continue;
+
+                Location entry = floorSpawnList.get(i % floorSpawnList.size());
+                i++;
+
+                forceAliveState(p);
+                p.teleport(entry);
+            }
+        } else {
+            forEachOnline(p -> {
+                Location entry = floorSpawn != null ? floorSpawn : entrySpawnByPlayer.get(p.getUniqueId());
+                if (entry == null) entry = (towerEntrySpawn != null ? towerEntrySpawn : getFallbackSpawn());
+
+                forceAliveState(p);
+                if (entry != null) p.teleport(entry);
+            });
+        }
 
         ConfigurationSection floorSec = d.getConfigurationSection("floors." + floor);
         if (floorSec == null) {
             if (!allowEmpty) {
-                broadcast(msg("floor_not_configured",
+                broadcast(fullMsg("floor_not_configured",
                         "&cEste andar ainda não está configurado (&f{floor}&c). Dungeon encerrada.",
                         Map.of("floor", String.valueOf(floor))));
                 end(EndReason.ERROR);
@@ -579,7 +639,7 @@ public final class DungeonSession {
         startFloorMonitor();
 
         if (!allowEmpty && expected > 0 && trackedNow == 0) {
-            broadcast(msg("floor_spawn_failed",
+            broadcast(fullMsg("floor_spawn_failed",
                     "&cFalha ao spawnar mobs deste andar (&f{floor}&c). Dungeon encerrada.",
                     Map.of("floor", String.valueOf(floor))));
             end(EndReason.ERROR);
@@ -588,7 +648,7 @@ public final class DungeonSession {
 
         if (expected == 0) {
             if (!allowEmpty) {
-                broadcast(msg("floor_no_mobs",
+                broadcast(fullMsg("floor_no_mobs",
                         "&cAndar configurado sem mobs (&f{floor}&c). Dungeon encerrada.",
                         Map.of("floor", String.valueOf(floor))));
                 end(EndReason.ERROR);
@@ -778,6 +838,7 @@ public final class DungeonSession {
                     if (spawned != null) {
                         applyVanillaEquipment(spawned, mobEntry, vanillaType);
                         trackMob(spawned);
+                        vanillaMobEntries.put(spawned.getUniqueId(), mobEntry);
                         tracked++;
                     }
                     continue;
@@ -787,6 +848,7 @@ public final class DungeonSession {
                 if (uuid == null) continue;
 
                 mobs.add(uuid);
+                vanillaMobEntries.put(uuid, mobEntry);
 
                 if (!tryTagMythicNow(uuid)) {
                     scheduleTagRetry(uuid);
@@ -1033,12 +1095,246 @@ public final class DungeonSession {
     public void handleMobDeath(LivingEntity entity) {
         if (ended) return;
 
+        Map<?, ?> mobEntry = vanillaMobEntries.remove(entity.getUniqueId());
+        if (mobEntry != null) {
+            rollVanillaDrops(entity, mobEntry);
+        }
+
         mobs.remove(entity.getUniqueId());
         pruneMobsSet();
 
         if (mobs.isEmpty()) {
             FileConfiguration d = dungeon();
             if (d != null) onFloorCleared(d);
+        }
+    }
+
+    // =========================
+    // DROPS CUSTOM (VANILLA E MYTHIC)
+    // =========================
+    // Sistema de drop PRÓPRIO do InfinityTower (nada a ver com o "Drops:" nativo
+    // do MythicMobs) - vale tanto pra mob vanilla (type: X) quanto pra mob mythic
+    // (mythic: X). Existe justamente pra não ficar preso ao que o MythicMobs
+    // consegue dropar nativamente (só vanilla/mythic/mmoitems) - aqui dá pra dar
+    // item de QUALQUER plugin, inclusive Slimefun/AbsolutUtils.
+    //
+    // Formato esperado na config do andar, dentro de cada entrada de "mobs" - uma
+    // string por drop, mesmo estilo "chave{param=valor,...}" já usado nos
+    // ingredientes das crafting-stations do MMOItems:
+    //   drops:
+    //     - 'mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}'
+    //     - 'mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1-2,chance=25}'
+    //     - 'material{type=GOLD_NUGGET,amount=1,chance=10}'
+    //     - 'slimefun{id=RADIANT_SHARD,amount=1,chance=6}'
+    // "amount" aceita número fixo ou faixa "min-max". "chance" é 0-100, cada
+    // entrada da lista é rolada de forma independente (não é um sorteio único).
+    private static final Pattern DROP_STRING_PATTERN = Pattern.compile("^(\\w+)\\{(.*)\\}$");
+
+    private void rollVanillaDrops(LivingEntity entity, Map<?, ?> mobEntry) {
+        Object dropsObj = mobEntry.get("drops");
+        if (!(dropsObj instanceof List<?> dropsList) || dropsList.isEmpty()) return;
+
+        Location loc = entity.getLocation();
+        if (loc.getWorld() == null) return;
+
+        for (Object o : dropsList) {
+            if (o == null) continue;
+            ItemStack drop = parseDropString(String.valueOf(o).trim());
+            if (drop != null) {
+                loc.getWorld().dropItemNaturally(loc, drop);
+            }
+        }
+    }
+
+    private ItemStack parseDropString(String raw) {
+        Matcher matcher = DROP_STRING_PATTERN.matcher(raw);
+        if (!matcher.matches()) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_invalid_format",
+                    "Formato de drop inválido: {raw} (dungeon {dungeon}, floor {floor})",
+                    Map.of("raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+
+        String kind = matcher.group(1).toLowerCase(Locale.ROOT);
+        Map<String, String> params = parseDropParams(matcher.group(2));
+
+        double chance = parseChance(params.get("chance"));
+        if (chance < 100.0 && ThreadLocalRandom.current().nextDouble(100.0) >= chance) return null;
+
+        int amount = parseAmount(params.get("amount"));
+        if (amount <= 0) return null;
+
+        if (kind.equals("mmoitem")) {
+            return buildMmoitemDrop(params.get("type"), params.get("id"), amount, raw);
+        }
+
+        if (kind.equals("material") || kind.equals("vanilla")) {
+            return buildMaterialDrop(params.get("type"), amount, raw);
+        }
+
+        if (kind.equals("slimefun")) {
+            return buildSlimefunDrop(params.get("id"), amount, raw);
+        }
+
+        plugin.getLogger().warning(log(
+                "dungeon.drop_unknown_kind",
+                "Tipo de drop desconhecido '{kind}' em: {raw} (dungeon {dungeon}, floor {floor})",
+                Map.of("kind", kind, "raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+        ));
+        return null;
+    }
+
+    private ItemStack buildMmoitemDrop(String typeName, String id, int amount, String raw) {
+        if (typeName == null || id == null) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_missing_params",
+                    "Drop mmoitem sem type/id: {raw} (dungeon {dungeon}, floor {floor})",
+                    Map.of("raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+
+        try {
+            Type type = Type.get(typeName.toUpperCase(Locale.ROOT));
+            if (type == null) {
+                plugin.getLogger().warning(log(
+                        "dungeon.drop_invalid_mmoitem_type",
+                        "Tipo de mmoitem inválido no drop: {type} (dungeon {dungeon}, floor {floor})",
+                        Map.of("type", typeName, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+                ));
+                return null;
+            }
+
+            ItemStack item = MMOItems.plugin.getItem(type, id.toUpperCase(Locale.ROOT));
+            if (item == null || item.getType().isAir()) {
+                plugin.getLogger().warning(log(
+                        "dungeon.drop_invalid_mmoitem_id",
+                        "Item mmoitem não encontrado no drop: {type}/{id} (dungeon {dungeon}, floor {floor})",
+                        Map.of("type", typeName, "id", id, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+                ));
+                return null;
+            }
+
+            item.setAmount(Math.min(amount, item.getMaxStackSize()));
+            return item;
+        } catch (Exception ex) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_mmoitem_error",
+                    "Erro ao gerar drop mmoitem {type}/{id}: {error}",
+                    Map.of("type", typeName, "id", id, "error", String.valueOf(ex.getMessage()))
+            ));
+            return null;
+        }
+    }
+
+    private ItemStack buildMaterialDrop(String typeName, int amount, String raw) {
+        if (typeName == null) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_missing_params",
+                    "Drop material sem type: {raw} (dungeon {dungeon}, floor {floor})",
+                    Map.of("raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+
+        try {
+            Material material = Material.valueOf(typeName.toUpperCase(Locale.ROOT));
+            return new ItemStack(material, amount);
+        } catch (Exception ex) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_invalid_material",
+                    "Material inválido no drop: {material} (dungeon {dungeon}, floor {floor})",
+                    Map.of("material", typeName, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+    }
+
+    private ItemStack buildSlimefunDrop(String id, int amount, String raw) {
+        if (id == null) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_missing_params",
+                    "Drop slimefun sem id: {raw} (dungeon {dungeon}, floor {floor})",
+                    Map.of("raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+
+        // Slimefun é softdepend (opcional) - nunca chamar a API dele sem
+        // checar antes, senão dá NoClassDefFoundError em servidor sem o plugin.
+        if (!Bukkit.getPluginManager().isPluginEnabled("Slimefun")) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_slimefun_not_installed",
+                    "Drop slimefun ignorado (Slimefun não está instalado/ativo): {raw} (dungeon {dungeon}, floor {floor})",
+                    Map.of("raw", raw, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+            ));
+            return null;
+        }
+
+        try {
+            SlimefunItem sfItem = SlimefunItem.getById(id.toUpperCase(Locale.ROOT));
+            if (sfItem == null) {
+                plugin.getLogger().warning(log(
+                        "dungeon.drop_invalid_slimefun_id",
+                        "Item slimefun não encontrado no drop: {id} (dungeon {dungeon}, floor {floor})",
+                        Map.of("id", id, "dungeon", String.valueOf(dungeonId), "floor", String.valueOf(floor))
+                ));
+                return null;
+            }
+
+            ItemStack item = sfItem.getItem().clone();
+            item.setAmount(Math.min(amount, item.getMaxStackSize()));
+            return item;
+        } catch (Throwable t) {
+            plugin.getLogger().warning(log(
+                    "dungeon.drop_slimefun_error",
+                    "Erro ao gerar drop slimefun {id}: {error}",
+                    Map.of("id", id, "error", String.valueOf(t.getMessage()))
+            ));
+            return null;
+        }
+    }
+
+    private Map<String, String> parseDropParams(String body) {
+        Map<String, String> params = new HashMap<>();
+        for (String part : body.split(",")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            params.put(part.substring(0, eq).trim().toLowerCase(Locale.ROOT), part.substring(eq + 1).trim());
+        }
+        return params;
+    }
+
+    private int parseAmount(String s) {
+        if (s == null) return 1;
+
+        int dash = s.indexOf('-');
+        if (dash > 0) {
+            try {
+                int min = Integer.parseInt(s.substring(0, dash).trim());
+                int max = Integer.parseInt(s.substring(dash + 1).trim());
+                if (max < min) { int tmp = min; min = max; max = tmp; }
+                return ThreadLocalRandom.current().nextInt(min, max + 1);
+            } catch (NumberFormatException ignored) {
+                return 1;
+            }
+        }
+
+        try {
+            return Math.max(0, Integer.parseInt(s.trim()));
+        } catch (NumberFormatException ignored) {
+            return 1;
+        }
+    }
+
+    private double parseChance(String s) {
+        if (s == null) return 100.0;
+        try {
+            return Double.parseDouble(s.trim());
+        } catch (NumberFormatException ignored) {
+            return 100.0;
         }
     }
 
@@ -1177,6 +1473,8 @@ public final class DungeonSession {
 
         stopFloorMonitor();
         clearTrackedMobs();
+        vanillaMobEntries.clear();
+        clearGroundItems(currentFloorSpawn);
 
         FileConfiguration d = dungeon();
 
@@ -1230,7 +1528,7 @@ public final class DungeonSession {
         if (subtitleRaw == null || subtitleRaw.isBlank()) subtitleRaw = subtitleDefault(group + ".subtitle", subtitleDef);
 
         sendTitleToAll(titleRaw, subtitleRaw);
-        broadcast(msg(group, subtitleDef));
+        broadcast(fullMsg(group, subtitleDef));
     }
 
     private void clearTrackedMobs() {
@@ -1241,6 +1539,24 @@ public final class DungeonSession {
             if (e != null && !e.isDead()) e.remove();
         }
         mobs.clear();
+    }
+
+    // ✅ remove item/xp orb largados no chão perto de um ponto (drop de mob morto,
+    // recompensa em item, etc.) - raio generoso o bastante pra cobrir a "sala" toda
+    // das arenas reais (dungeons world), sem varrer o mundo inteiro (evitaria pegar
+    // item de outra sessão rodando em outro andar/dungeon ao mesmo tempo).
+    private static final double GROUND_ITEM_CLEANUP_RADIUS_XZ = 80.0;
+    private static final double GROUND_ITEM_CLEANUP_RADIUS_Y = 40.0;
+
+    private void clearGroundItems(Location center) {
+        if (center == null || center.getWorld() == null) return;
+
+        for (Entity e : center.getWorld().getNearbyEntities(center,
+                GROUND_ITEM_CLEANUP_RADIUS_XZ, GROUND_ITEM_CLEANUP_RADIUS_Y, GROUND_ITEM_CLEANUP_RADIUS_XZ)) {
+            if (e instanceof Item || e instanceof ExperienceOrb) {
+                e.remove();
+            }
+        }
     }
 
     // =========================
@@ -1399,6 +1715,31 @@ public final class DungeonSession {
         if (cfg == null) return null;
         String pfx = arenaPrefix(cfg);
         return readLocationSection(cfg, pfx + pathWithoutPrefix);
+    }
+
+    /**
+     * Lê um caminho que pode ser tanto UM ponto único (mapa world/x/y/z/yaw/pitch)
+     * quanto uma LISTA de pontos (cada item um mapa igual). Lista vazia == "não
+     * configurado" (mesmo caso de readArenaLocationSection retornando null).
+     */
+    private List<Location> readArenaLocationList(FileConfiguration cfg, String pathWithoutPrefix) {
+        List<Location> result = new ArrayList<>();
+        if (cfg == null) return result;
+
+        String pfx = arenaPrefix(cfg);
+        String path = pfx + pathWithoutPrefix;
+
+        if (cfg.isList(path)) {
+            for (Map<?, ?> map : cfg.getMapList(path)) {
+                Location loc = readLocation(map);
+                if (loc != null) result.add(loc);
+            }
+        } else {
+            Location single = readLocationSection(cfg, path);
+            if (single != null) result.add(single);
+        }
+
+        return result;
     }
 
     private Location readLocationSection(FileConfiguration cfg, String path) {

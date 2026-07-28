@@ -1,0 +1,878 @@
+display: '&bTorre party'
+max_floors: 10
+mode: PARTY
+allow_solo_in_party: true
+next_floor_delay_seconds: 5
+allow_empty_floors: false
+start_delay_seconds: 10
+access:
+  require_key: true
+  consume_key: true
+  key:
+    material: PAPER
+    custom-model-data: 10133
+    name: '&bChave da {display}'
+    lore:
+    - ''
+    - '&7Acesso: &f{id}'
+    - '&7Andares: &f{max_floors}'
+    - ''
+    - '&eUse para entrar!'
+    glow: true
+menu-item:
+  material: PAPER
+  custom-model-data: 10133
+  name: '&b{display}'
+  lore:
+  - '&7Andares: &f{max_floors}'
+  - ''
+  - '&eClique para entrar!'
+player_spawns:
+- world: dungeons
+  x: 968.113
+  y: 90.0
+  z: 1451.59
+  yaw: 0.0
+  pitch: 0.0
+return_spawn:
+  world: world
+  x: -47.5
+  y: 167.0
+  z: 45.5
+  yaw: 0.0
+  pitch: 0.0
+titles:
+  preparing:
+    title: '&#00FF7FPrepare-se!'
+    subtitle: '&#FFD700A primeira orda começa em &#FFFFFF{delay}&#FFD700 segundos!'
+  on_enter:
+    title: '&#00FF7FTorre Infinita'
+    subtitle: '&#BEBEBEPrepare-se para a primeira orda!'
+  floor_cleared:
+    title: '&#BEBEBEAndar &#8B0000{floor}&#BEBEBE Concluído!'
+    subtitle: '&#FFD700Iniciando próximo andar em &#FFFFFF{delay}&#FFD700 segundos!'
+  completed:
+    title: '&#00FF7F{dungeon} Concluída!'
+    subtitle: '&#BEBEBEVoltando ao spawn...'
+floors:
+  # floors.<n>.floor_spawn (opcional, em qualquer andar): teleporta o(s) jogador(es)
+  # pra um local diferente so nesse andar, em vez de manter o spawn de entrada.
+  # floors.<n>.mobs[].drops (opcional, SO pra mob vanilla "type:"): uma string
+  # por drop, mesmo estilo "chave{param=valor,...}" ja usado nos ingredientes
+  # das crafting-stations do MMOItems:
+  #   drops:
+  #     - 'mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}'
+  #     - 'material{type=GOLD_NUGGET,amount=1,chance=10}'
+  # "amount" aceita numero fixo ou faixa "min-max". "chance" e 0-100, cada
+  # entrada e rolada de forma independente. Mob "mythic:" NAO usa isso - ja
+  # tem o sistema nativo de Drops do MythicMobs (plugins/MythicMobs/mobs/).
+  1:
+    floor_spawn:
+    - world: dungeons
+      x: 966.613
+      y: 90.0
+      z: 1450.09
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 966.613
+      y: 90.0
+      z: 1453.09
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 969.613
+      y: 90.0
+      z: 1450.09
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 969.613
+      y: 90.0
+      z: 1453.09
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: ZOMBIE
+      amount: 3
+      equipment:
+        hand:
+          material: DIAMOND_SWORD
+          enchantments:
+            sharpness: 5
+        helmet:
+          material: DIAMOND_HELMET
+          enchantments:
+            protection: 4
+        chestplate:
+          material: DIAMOND_CHESTPLATE
+          enchantments:
+            protection: 4
+        leggings:
+          material: DIAMOND_LEGGINGS
+          enchantments:
+            protection: 4
+        boots:
+          material: DIAMOND_BOOTS
+          enchantments:
+            protection: 4
+      spawns:
+      - x: 995.565
+        y: 90.0
+        z: 1452.569
+        world: dungeons
+        pitch: -3.4500043392181396
+        yaw: 0.1513671875
+      - x: 1003.263
+        y: 100.0
+        z: 1445.54
+        world: dungeons
+        pitch: -5.700042247772217
+        yaw: 0.75201416015625
+      - x: 1000.61
+        y: 90.0
+        z: 1435.805
+        world: dungeons
+        pitch: 33.29997253417969
+        yaw: 2.101959228515625
+      - x: 1010.424
+        y: 90
+        z: 1453.016
+        world: dungeons
+        pitch: 43.04997634887695
+        yaw: 2.70233154296875
+      - world: dungeons
+        x: 1001.823
+        y: 90
+        z: 1469.455
+        yaw: 6.00225830078125
+        pitch: 50.10005187988281
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    rewards:
+      enabled: true
+      items:
+      - type: DIAMOND
+        amount: 1
+  2:
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: ZOMBIE
+      amount: 6
+      spawns: &id001
+      - x: 1011.0
+        y: 120.0
+        z: 1432.0
+        world: dungeons
+        pitch: -3.4500043392181396
+        yaw: 0.1513671875
+      - x: 1016.0
+        y: 120.0
+        z: 1452.5457416264958
+        world: dungeons
+        pitch: -5.700042247772217
+        yaw: 0.75201416015625
+      - x: 995.0
+        y: 120.0
+        z: 1452.0
+        world: dungeons
+        pitch: 33.29997253417969
+        yaw: 2.101959228515625
+      - x: 1007.0
+        y: 120.0
+        z: 1465.7606490219162
+        world: dungeons
+        pitch: 43.04997634887695
+        yaw: 2.70233154296875
+      - world: dungeons
+        x: 1003.2348717329337
+        y: 120.0
+        z: 1474.732078805073
+        yaw: 6.00225830078125
+        pitch: 50.10005187988281
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    - type: SKELETON
+      amount: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    - type: SLIME
+      amount: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    rewards:
+      enabled: true
+      items:
+      - type: IRON_INGOT
+        amount: 3
+  '3':
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: WITHER_SKELETON
+      amount: 1
+      spawns: &id002
+      - x: 1011.0
+        y: 150.0
+        z: 1432.0
+        world: dungeons
+        pitch: -3.4500043392181396
+        yaw: 0.1513671875
+      - x: 1016.0
+        y: 150.0
+        z: 1452.5457416264958
+        world: dungeons
+        pitch: -5.700042247772217
+        yaw: 0.75201416015625
+      - x: 995.0
+        y: 150.0
+        z: 1452.0
+        world: dungeons
+        pitch: 33.29997253417969
+        yaw: 2.101959228515625
+      - x: 1007.0
+        y: 150.0
+        z: 1465.7606490219162
+        world: dungeons
+        pitch: 43.04997634887695
+        yaw: 2.70233154296875
+      - world: dungeons
+        x: 1003.2348717329337
+        y: 150.0
+        z: 1474.732078805073
+        yaw: 6.00225830078125
+        pitch: 50.10005187988281
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    - type: CAVE_SPIDER
+      amount: 2
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    - type: SKELETON
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    - type: ZOMBIE
+      amount: 4
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=30}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=30}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 5
+  4:
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: WITHER_SKELETON
+      amount: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: BLAZE
+      amount: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: CAVE_SPIDER
+      amount: 3
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: STRAY
+      amount: 3
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: HUSK
+      amount: 5
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 5
+  5:
+    floor_spawn:
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: EVOKER
+      amount: 1
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: VINDICATOR
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: WITHER_SKELETON
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: BLAZE
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: MAGMA_CUBE
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: PILLAGER
+      amount: 4
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 5
+  6:
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: VINDICATOR
+      amount: 3
+      equipment:
+        hand:
+          material: IRON_AXE
+          enchantments:
+            sharpness: 3
+        chestplate:
+          material: IRON_CHESTPLATE
+          enchantments:
+            protection: 2
+        leggings:
+          material: IRON_LEGGINGS
+          enchantments:
+            protection: 2
+        boots:
+          material: IRON_BOOTS
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: STRAY
+      amount: 4
+      equipment:
+        helmet:
+          material: IRON_HELMET
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: BLAZE
+      amount: 4
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    - type: WITHER_SKELETON
+      amount: 5
+      equipment:
+        hand:
+          material: IRON_SWORD
+          enchantments:
+            sharpness: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=25}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=15}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 8
+  7:
+    floor_spawn:
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: EVOKER
+      amount: 2
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: VINDICATOR
+      amount: 5
+      equipment:
+        hand:
+          material: DIAMOND_AXE
+          enchantments:
+            sharpness: 3
+        helmet:
+          material: DIAMOND_HELMET
+          enchantments:
+            protection: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: PILLAGER
+      amount: 6
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: BLAZE
+      amount: 5
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 10
+  8:
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: WITHER_SKELETON
+      amount: 6
+      equipment:
+        hand:
+          material: DIAMOND_SWORD
+          enchantments:
+            sharpness: 4
+            fire_aspect: 2
+        helmet:
+          material: DIAMOND_HELMET
+          enchantments:
+            protection: 4
+        chestplate:
+          material: DIAMOND_CHESTPLATE
+          enchantments:
+            protection: 4
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: EVOKER
+      amount: 3
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: RAVAGER
+      amount: 1
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 15
+  9:
+    floor_spawn:
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 967.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1450.344
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 970.438
+      y: 150.0
+      z: 1453.344
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: VINDICATOR
+      amount: 6
+      equipment:
+        hand:
+          material: NETHERITE_AXE
+          enchantments:
+            sharpness: 5
+        helmet:
+          material: NETHERITE_HELMET
+          enchantments:
+            protection: 4
+        chestplate:
+          material: NETHERITE_CHESTPLATE
+          enchantments:
+            protection: 4
+        leggings:
+          material: NETHERITE_LEGGINGS
+          enchantments:
+            protection: 4
+        boots:
+          material: NETHERITE_BOOTS
+          enchantments:
+            protection: 4
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: EVOKER
+      amount: 3
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: RAVAGER
+      amount: 2
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: BLAZE
+      amount: 6
+      spawns: *id002
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} diamond 20
+  10:
+    floor_spawn:
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 968.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1450.509
+      yaw: 0.0
+      pitch: 0.0
+    - world: dungeons
+      x: 971.117
+      y: 120.0
+      z: 1453.509
+      yaw: 0.0
+      pitch: 0.0
+    mobs:
+    - type: RAVAGER
+      amount: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: EVOKER
+      amount: 4
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: VINDICATOR
+      amount: 8
+      equipment:
+        hand:
+          material: NETHERITE_AXE
+          enchantments:
+            sharpness: 5
+            fire_aspect: 2
+        helmet:
+          material: NETHERITE_HELMET
+          enchantments:
+            protection: 4
+            unbreaking: 3
+        chestplate:
+          material: NETHERITE_CHESTPLATE
+          enchantments:
+            protection: 4
+            unbreaking: 3
+        leggings:
+          material: NETHERITE_LEGGINGS
+          enchantments:
+            protection: 4
+        boots:
+          material: NETHERITE_BOOTS
+          enchantments:
+            protection: 4
+            feather_falling: 4
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    - type: WITHER_SKELETON
+      amount: 8
+      equipment:
+        hand:
+          material: NETHERITE_SWORD
+          enchantments:
+            sharpness: 5
+            fire_aspect: 2
+      spawns: *id001
+      drops:
+      - mmoitem{type=MATERIAL,id=FOSSILIZED_BONE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=CORRUPTED_SPORE,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=MAGIC_FRAGMENT,amount=1,chance=20}
+      - mmoitem{type=MATERIAL,id=DARK_NETHERITE,amount=1,chance=12}
+      - mmoitem{type=MATERIAL,id=MAGIC_ESSENCE,amount=1,chance=12}
+    rewards:
+      enabled: true
+      commands:
+      - give {player} netherite_ingot 2
+      - give {player} diamond_block 8

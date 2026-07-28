@@ -34,6 +34,12 @@
             <id>essentialsx</id>
             <url>https://repo.essentialsx.net/releases/</url>
         </repository>
+
+        <!-- Slimefun4 (pra dropar itens do AbsolutUtils direto, sem depender de outro plugin) -->
+        <repository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -67,12 +73,39 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Slimefun4 (compile só no servidor) -->
+        <dependency>
+            <groupId>com.github.SlimefunGuguProject</groupId>
+            <artifactId>Slimefun4</artifactId>
+            <version>2025.1</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- EssentialsX (compile só no servidor) -->
         <dependency>
             <groupId>net.essentialsx</groupId>
             <artifactId>EssentialsX</artifactId>
             <version>2.20.1</version>
             <scope>provided</scope>
+        </dependency>
+
+        <!-- MMOItems e MythicLib são plugins pagos sem repositório Maven público.
+             Os jars usados no servidor ficam em libs/ e são referenciados como
+             dependência de sistema apenas para compilar (não são embutidos no jar final). -->
+        <dependency>
+            <groupId>net.Indyuce</groupId>
+            <artifactId>MMOItems</artifactId>
+            <version>6.10.1</version>
+            <scope>system</scope>
+            <systemPath>${project.basedir}/libs/MMOItems-6.10.1-20260531.191614-59.jar</systemPath>
+        </dependency>
+
+        <dependency>
+            <groupId>io.lumine</groupId>
+            <artifactId>MythicLib</artifactId>
+            <version>1.7.1</version>
+            <scope>system</scope>
+            <systemPath>${project.basedir}/libs/MythicLib-dist-1.7.1-20260704.223033-104.jar</systemPath>
         </dependency>
     </dependencies>
 

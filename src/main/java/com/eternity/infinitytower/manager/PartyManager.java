@@ -3,6 +3,10 @@ package com.eternity.infinitytower.manager;
 import com.eternity.infinitytower.InfinityTower;
 import com.eternity.infinitytower.party.Party;
 import com.eternity.infinitytower.util.TextUtil;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
@@ -42,6 +46,10 @@ public final class PartyManager {
 
     public Party getParty(UUID player) {
         return partyByPlayer.get(player);
+    }
+
+    public int getMaxSize() {
+        return maxSize;
     }
 
     // =========================
@@ -169,7 +177,7 @@ public final class PartyManager {
         if (inviter == null || target == null) return;
 
         if (inviter.getUniqueId().equals(target.getUniqueId())) {
-            inviter.sendMessage(msg("party_cannot_invite_self"));
+            inviter.sendMessage(fullMsg("party_cannot_invite_self"));
             return;
         }
 
@@ -190,17 +198,17 @@ public final class PartyManager {
         }
 
         if (!party.isLeader(inviterId)) {
-            inviter.sendMessage(msg("party_only_leader_invite"));
+            inviter.sendMessage(fullMsg("party_only_leader_invite"));
             return;
         }
 
         if (party.size() >= maxSize) {
-            inviter.sendMessage(msg("party_full", Map.of("max", String.valueOf(maxSize))));
+            inviter.sendMessage(fullMsg("party_full", Map.of("max", String.valueOf(maxSize))));
             return;
         }
 
         if (partyByPlayer.containsKey(targetId)) {
-            inviter.sendMessage(msg("party_target_already_in_party"));
+            inviter.sendMessage(fullMsg("party_target_already_in_party"));
             return;
         }
 
@@ -229,19 +237,39 @@ public final class PartyManager {
             if (partyByPlayer.containsKey(targetId)) return;
 
             if (inv != null && inv.isOnline()) {
-                inv.sendMessage(msg("party_invite_expired_inviter", Map.of("player", current.targetNameSnapshot)));
+                inv.sendMessage(fullMsg("party_invite_expired_inviter", Map.of("player", current.targetNameSnapshot)));
             }
             if (tar != null && tar.isOnline()) {
-                tar.sendMessage(msg("party_invite_expired_target", Map.of("player", current.inviterNameSnapshot)));
+                tar.sendMessage(fullMsg("party_invite_expired_target", Map.of("player", current.inviterNameSnapshot)));
             }
 
         }, expireSeconds * 20L).getTaskId();
 
         invites.put(targetId, new Invite(inviterId, inviterNameSnap, targetNameSnap, expiresAt, taskId));
 
-        inviter.sendMessage(msg("party_invite_sent", Map.of("player", target.getName())));
-        target.sendMessage(msg("party_invite_received", Map.of("player", inviter.getName())));
-        target.sendMessage(msg("party_invite_use_accept"));
+        inviter.sendMessage(fullMsg("party_invite_sent", Map.of("player", target.getName())));
+        target.sendMessage(fullMsg("party_invite_received", Map.of("player", inviter.getName())));
+        target.sendMessage(buildInviteButtons());
+    }
+
+    // ✅ botões clicáveis (ícones com textura, mesmo padrão do Duels) mandados
+    // pro convidado, rodando "/tower accept" ou "/tower deny" ao clicar.
+    private Component buildInviteButtons() {
+        Component lead = LegacyComponentSerializer.legacySection().deserialize(msg("party_invite_click_lead"));
+
+        Component accept = LegacyComponentSerializer.legacySection()
+                .deserialize(msg("party_invite_button_accept"))
+                .clickEvent(ClickEvent.runCommand("/tower accept"))
+                .hoverEvent(HoverEvent.showText(
+                        LegacyComponentSerializer.legacySection().deserialize(msg("party_invite_hover_accept"))));
+
+        Component decline = LegacyComponentSerializer.legacySection()
+                .deserialize(msg("party_invite_button_decline"))
+                .clickEvent(ClickEvent.runCommand("/tower deny"))
+                .hoverEvent(HoverEvent.showText(
+                        LegacyComponentSerializer.legacySection().deserialize(msg("party_invite_hover_decline"))));
+
+        return lead.append(accept).append(decline);
     }
 
     public void accept(Player target) {
@@ -251,20 +279,20 @@ public final class PartyManager {
         Invite invite = invites.get(targetId);
 
         if (invite == null) {
-            target.sendMessage(msg("party_no_pending_invite"));
+            target.sendMessage(fullMsg("party_no_pending_invite"));
             return;
         }
 
         if (System.currentTimeMillis() > invite.expiresAtMillis) {
             clearInvite(targetId);
-            target.sendMessage(msg("party_invite_expired"));
+            target.sendMessage(fullMsg("party_invite_expired"));
             return;
         }
 
         Player inviter = Bukkit.getPlayer(invite.inviterLeader);
         if (inviter == null || !inviter.isOnline()) {
             clearInvite(targetId);
-            target.sendMessage(msg("party_leader_offline"));
+            target.sendMessage(fullMsg("party_leader_offline"));
             return;
         }
 
@@ -281,19 +309,19 @@ public final class PartyManager {
 
         if (!party.isLeader(inviterId)) {
             clearInvite(targetId);
-            target.sendMessage(msg("party_not_party_leader"));
+            target.sendMessage(fullMsg("party_not_party_leader"));
             return;
         }
 
         if (party.size() >= maxSize) {
             clearInvite(targetId);
-            target.sendMessage(msg("party_full", Map.of("max", String.valueOf(maxSize))));
+            target.sendMessage(fullMsg("party_full", Map.of("max", String.valueOf(maxSize))));
             return;
         }
 
         if (partyByPlayer.containsKey(targetId)) {
             clearInvite(targetId);
-            target.sendMessage(msg("party_already_in_party"));
+            target.sendMessage(fullMsg("party_already_in_party"));
             return;
         }
 
@@ -309,6 +337,26 @@ public final class PartyManager {
         ));
     }
 
+    public void decline(Player target) {
+        if (target == null) return;
+
+        UUID targetId = target.getUniqueId();
+        Invite invite = invites.get(targetId);
+
+        if (invite == null) {
+            target.sendMessage(fullMsg("party_no_pending_invite"));
+            return;
+        }
+
+        clearInvite(targetId);
+        target.sendMessage(fullMsg("party_invite_declined_target", Map.of("player", invite.inviterNameSnapshot)));
+
+        Player inviter = Bukkit.getPlayer(invite.inviterLeader);
+        if (inviter != null && inviter.isOnline()) {
+            inviter.sendMessage(fullMsg("party_invite_declined_inviter", Map.of("player", invite.targetNameSnapshot)));
+        }
+    }
+
     // =========================
     // LEAVE / KICK / LEADER
     // =========================
@@ -318,7 +366,7 @@ public final class PartyManager {
 
         Party party = partyByPlayer.get(player.getUniqueId());
         if (party == null) {
-            player.sendMessage(msg("party_not_in_party"));
+            player.sendMessage(fullMsg("party_not_in_party"));
             return;
         }
 
@@ -330,7 +378,7 @@ public final class PartyManager {
         clearInvite(id);
 
         // ✅ confirma pro próprio jogador que ele saiu — sem isso, quem saía não recebia nenhuma mensagem
-        player.sendMessage(msg("party_you_left"));
+        player.sendMessage(fullMsg("party_you_left"));
 
         // ✅ sincroniza com uma dungeon em andamento: se ele era o líder da SESSÃO,
         // encerra a run pra todo mundo; se era só um membro, sai sozinho dela.
@@ -365,27 +413,27 @@ public final class PartyManager {
 
         Party party = partyByPlayer.get(leader.getUniqueId());
         if (party == null) {
-            leader.sendMessage(msg("party_not_in_party"));
+            leader.sendMessage(fullMsg("party_not_in_party"));
             return;
         }
         if (!party.isLeader(leader.getUniqueId())) {
-            leader.sendMessage(msg("party_only_leader_kick"));
+            leader.sendMessage(fullMsg("party_only_leader_kick"));
             return;
         }
 
         Player target = Bukkit.getPlayerExact(targetName);
         if (target == null || !target.isOnline()) {
-            leader.sendMessage(msg("party_player_offline"));
+            leader.sendMessage(fullMsg("party_player_offline"));
             return;
         }
 
         if (!party.contains(target.getUniqueId())) {
-            leader.sendMessage(msg("party_player_not_in_party"));
+            leader.sendMessage(fullMsg("party_player_not_in_party"));
             return;
         }
 
         if (party.isLeader(target.getUniqueId())) {
-            leader.sendMessage(msg("party_cannot_kick_leader"));
+            leader.sendMessage(fullMsg("party_cannot_kick_leader"));
             return;
         }
 
@@ -393,7 +441,7 @@ public final class PartyManager {
         partyByPlayer.remove(target.getUniqueId());
         clearInvite(target.getUniqueId());
 
-        target.sendMessage(msg("party_kicked"));
+        target.sendMessage(fullMsg("party_kicked"));
 
         // ✅ mesma sincronização do leave(): expulso não pode continuar preso na run
         syncDungeonSessionLeave(target);
@@ -415,21 +463,21 @@ public final class PartyManager {
 
         Party party = partyByPlayer.get(currentLeader.getUniqueId());
         if (party == null) {
-            currentLeader.sendMessage(msg("party_not_in_party"));
+            currentLeader.sendMessage(fullMsg("party_not_in_party"));
             return;
         }
         if (!party.isLeader(currentLeader.getUniqueId())) {
-            currentLeader.sendMessage(msg("party_only_leader_transfer"));
+            currentLeader.sendMessage(fullMsg("party_only_leader_transfer"));
             return;
         }
 
         Player target = Bukkit.getPlayerExact(newLeaderName);
         if (target == null || !target.isOnline()) {
-            currentLeader.sendMessage(msg("party_player_offline"));
+            currentLeader.sendMessage(fullMsg("party_player_offline"));
             return;
         }
         if (!party.contains(target.getUniqueId())) {
-            currentLeader.sendMessage(msg("party_player_not_in_party"));
+            currentLeader.sendMessage(fullMsg("party_player_not_in_party"));
             return;
         }
 
@@ -463,7 +511,7 @@ public final class PartyManager {
 
     private void broadcastParty(Party party, String key, Map<String, String> placeholders) {
         if (party == null) return;
-        String colored = msg(key, placeholders);
+        String colored = fullMsg(key, placeholders);
 
         for (UUID id : new ArrayList<>(party.getMembers())) {
             Player p = Bukkit.getPlayer(id);
@@ -480,6 +528,20 @@ public final class PartyManager {
     }
 
     private String msg(String key, Map<String, String> placeholders) {
+        return TextUtil.color(rawMsg(key, placeholders));
+    }
+
+    // ✅ mensagem completa de chat (não usar pra fragmento de componente, tipo
+    // botão/hover) - coloca o ícone (mesma cor da mensagem) na frente.
+    private String fullMsg(String key) {
+        return fullMsg(key, Map.of());
+    }
+
+    private String fullMsg(String key, Map<String, String> placeholders) {
+        return TextUtil.color(TextUtil.withIcon(rawMsg(key, placeholders)));
+    }
+
+    private String rawMsg(String key, Map<String, String> placeholders) {
         String path = "party." + key;
 
         String raw = plugin.getLang().getString(path, "&c(lang) " + path + " não encontrado");
@@ -488,6 +550,6 @@ public final class PartyManager {
         for (var e : placeholders.entrySet()) {
             raw = raw.replace("{" + e.getKey() + "}", e.getValue() == null ? "" : e.getValue());
         }
-        return TextUtil.color(raw);
+        return raw;
     }
 }
