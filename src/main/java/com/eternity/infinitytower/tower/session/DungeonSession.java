@@ -44,6 +44,7 @@ public final class DungeonSession {
     private int floor = 1;
     private boolean transitioning = false;
     private boolean ended = false;
+    private EndReason endReason = null;
 
     private final Set<UUID> mobs = new HashSet<>();
     private final List<Location> floorSpawnPoints = new ArrayList<>();
@@ -127,6 +128,9 @@ public final class DungeonSession {
 
         final UUID pid = p.getUniqueId();
         final Location safeClone = safe.clone();
+
+        // no shutdown o plugin já está desabilitado e agendar task lança exceção
+        if (!plugin.isEnabled()) return;
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Player online = Bukkit.getPlayer(pid);
@@ -471,6 +475,10 @@ public final class DungeonSession {
         p.setAllowFlight(false);
         p.setFlying(false);
         if (p.getGameMode() != GameMode.SURVIVAL) p.setGameMode(GameMode.SURVIVAL);
+        // A antiga "rede de segurança" despachava /gamemode survival aqui, mas isso não fazia nada:
+        // o jogador já está em survival nesse ponto e setGameMode ignora troca pro mesmo modo. A
+        // ressincronização de verdade (troca real de modo) agora é feita uma vez, na saída da
+        // dungeon, por PlayerStateGuard.release().
     }
 
     private Location getSpectatorLocation() {
@@ -760,6 +768,60 @@ public final class DungeonSession {
                 Map.of("count", String.valueOf(mobs.size())));
 
         forEachOnline(p -> p.sendActionBar(text));
+    }
+
+    // =========================
+    // ACTIONBAR: CONTAGEM REGRESSIVA DE CONCLUSÃO
+    // =========================
+    // ✅ roda depois do último andar (ou do boss) ser limpo, antes do
+    // teleporte de volta pro spawn - dá tempo real pro jogador pegar o loot
+    // que caiu no chão (principalmente o do boss) em vez de ser jogado pra
+    // fora instantaneamente.
+    private void startCompletionCountdown(int seconds, Runnable onFinish) {
+        if (seconds <= 0) {
+            onFinish.run();
+            return;
+        }
+
+        new org.bukkit.scheduler.BukkitRunnable() {
+            int remaining = seconds;
+
+            @Override
+            public void run() {
+                try {
+                    if (ended) {
+                        cancel();
+                        return;
+                    }
+
+                    if (remaining <= 0) {
+                        cancel();
+                        onFinish.run();
+                        return;
+                    }
+
+                    String text = msg("completion_countdown_actionbar",
+                            "&aColetando recompensas... &f{seconds}s&a restantes!",
+                            Map.of("seconds", String.valueOf(remaining)));
+                    forEachOnline(p -> p.sendActionBar(text));
+
+                    remaining--;
+                } catch (Throwable t) {
+                    // ✅ se essa tarefa (que repete a cada segundo) travar de alguma
+                    // forma, o Bukkit cancela ela sozinho depois da exceção e
+                    // onFinish() nunca roda - sessão fica presa pra sempre. Em vez
+                    // de deixar travado, força a conclusão imediatamente.
+                    plugin.getLogger().severe(log(
+                            "dungeon.completion_countdown_failed",
+                            "startCompletionCountdown falhou, forçando conclusão: {err}",
+                            Map.of("err", String.valueOf(t))
+                    ));
+                    t.printStackTrace();
+                    cancel();
+                    if (!ended) onFinish.run();
+                }
+            }
+        }.runTaskTimer(plugin, 0L, 20L);
     }
 
     private void stopFloorMonitor() {
@@ -1073,19 +1135,63 @@ public final class DungeonSession {
             if (t.startsWith(TAG_PREFIX)) return;
         }
 
+        // ✅ mob invocado por outro mob (ex: Vex de um Evoker) - se quem invocou
+        // já é um mob rastreado dessa sessão, rastreia o filhote direto, sem
+        // depender do raio abaixo. Sem isso, um Evoker que andou longe do ponto
+        // de spawn original do andar faz o Vex nascer fora do raio e nunca ser
+        // rastreado - ele sobra vivo quando o andar muda (clearTrackedMobs só
+        // remove quem está no set `mobs`).
+        if (entity instanceof Vex vex) {
+            if (tryTrackVexBySummoner(vex)) return;
+        }
+
         int radius = plugin.getConfig().getInt("tower.tracking.spawn_radius", 30);
-        if (floorSpawnPoints.isEmpty()) return;
+        if (!floorSpawnPoints.isEmpty()) {
+            for (Location point : floorSpawnPoints) {
+                if (point == null) continue;
+                if (point.getWorld() == null || entity.getWorld() == null) continue;
+                if (!point.getWorld().equals(entity.getWorld())) continue;
 
-        for (Location point : floorSpawnPoints) {
-            if (point == null) continue;
-            if (point.getWorld() == null || entity.getWorld() == null) continue;
-            if (!point.getWorld().equals(entity.getWorld())) continue;
-
-            if (point.distanceSquared(entity.getLocation()) <= (radius * radius)) {
-                trackMob(entity);
-                return;
+                if (point.distanceSquared(entity.getLocation()) <= (radius * radius)) {
+                    trackMob(entity);
+                    return;
+                }
             }
         }
+
+        // ✅ Vex.getSummoner() pode ainda não estar preenchido no exato instante
+        // do CreatureSpawnEvent (timing do NMS) - se as duas checagens acima
+        // falharam, tenta de novo daqui a alguns ticks, quando o vínculo com o
+        // invocador já está garantido. Confirmado em produção 2026-08-23: sem
+        // isso, Vex ficavam sem rastrear e sobravam vivos na arena depois da
+        // dungeon acabar, além de não terem o drop vanilla limpo na morte.
+        if (entity instanceof Vex vex) {
+            scheduleVexSummonerRetry(vex);
+        }
+    }
+
+    private boolean tryTrackVexBySummoner(Vex vex) {
+        Mob summoner = vex.getSummoner();
+        if (summoner != null && mobs.contains(summoner.getUniqueId())) {
+            trackMob(vex);
+            return true;
+        }
+        return false;
+    }
+
+    private void scheduleVexSummonerRetry(Vex vex) {
+        UUID vexId = vex.getUniqueId();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (ended) return;
+            Entity e = Bukkit.getEntity(vexId);
+            if (!(e instanceof Vex freshVex) || !freshVex.isValid()) return;
+
+            for (String t : freshVex.getScoreboardTags()) {
+                if (t.startsWith(TAG_PREFIX)) return;
+            }
+
+            tryTrackVexBySummoner(freshVex);
+        }, 5L);
     }
 
     // =========================
@@ -1349,6 +1455,27 @@ public final class DungeonSession {
 
         stopFloorMonitor();
 
+        try {
+            onFloorClearedUnsafe(d);
+        } catch (Throwable t) {
+            // ✅ rede de segurança: qualquer exceção não prevista aqui dentro
+            // (título mal configurado, placeholder quebrado, etc) antes travava
+            // a sessão pra sempre com transitioning=true e ended=false - o
+            // jogador nunca saía da dungeon, ficava com todo comando/interface
+            // bloqueado pelo CommandWhitelistListener até relogar (e nem isso
+            // sempre resolvia) ou um admin encerrar a run na mão. Agora, se
+            // acontecer, encerra a sessão como ERROR em vez de deixar travado.
+            plugin.getLogger().severe(log(
+                    "dungeon.floor_cleared_failed",
+                    "onFloorCleared falhou de forma inesperada, encerrando a sessão: {err}",
+                    Map.of("err", String.valueOf(t))
+            ));
+            t.printStackTrace();
+            end(EndReason.ERROR);
+        }
+    }
+
+    private void onFloorClearedUnsafe(FileConfiguration d) {
         final int clearedFloor = this.floor;
         final int delay = getDelaySeconds(d);
         final int maxFloors = d.getInt("max_floors", 10);
@@ -1358,12 +1485,14 @@ public final class DungeonSession {
         if (clearedFloor % 10 == 0) {
             String name = firstOnlinePlayerName();
             if (name != null) {
+                String display = d.getString("display", dungeonId);
                 Bukkit.broadcastMessage(
                         TextUtil.color(
                                 langRaw("messages.dungeon_broadcast_floor10",
-                                        "&6[InfinityTower] &f{player} &econcluiu &6{floor} &eordas!")
+                                        "&6⚔ &f{player} &econcluiu &6{floor}ª &eorda na &f{dungeon}&e!")
                                         .replace("{player}", name)
                                         .replace("{floor}", String.valueOf(clearedFloor))
+                                        .replace("{dungeon}", display)
                         )
                 );
             }
@@ -1386,7 +1515,7 @@ public final class DungeonSession {
 
             sendTitleToAll(titleRaw, subtitleRaw);
 
-            Bukkit.getScheduler().runTaskLater(plugin, () -> finishDungeon(d), delay * 20L);
+            startCompletionCountdown(getCompletionDelaySeconds(d), () -> finishDungeon(d));
             return;
         }
 
@@ -1456,44 +1585,90 @@ public final class DungeonSession {
     // END / CLEANUP
     // =========================
 
+    public boolean isEnded() {
+        return ended;
+    }
+
+    public EndReason getEndReason() {
+        return endReason;
+    }
+
     public void end(EndReason reason) {
         if (ended) return;
         ended = true;
+        endReason = reason;
 
-        if (reason != EndReason.FINISH) {
-            FileConfiguration d = dungeon();
-            int reached = Math.max(0, this.floor);
-            long durationMs = (runStartedAtMs > 0L) ? (System.currentTimeMillis() - runStartedAtMs) : 0L;
-            if (runStartedAtMs > 0L && d != null) {
-                recordRunToDatabase(false, reached, durationMs);
+        // ✅ CRÍTICO: removeSession() precisa rodar sempre, não importa o que
+        // quebrar aqui dentro (world de return_spawn inválido/descarregado faz
+        // p.teleport() jogar IllegalArgumentException, por exemplo). Antes,
+        // qualquer exceção nesse meio abortava o método e nunca chegava no
+        // removeSession() no final - como "ended" já tinha virado true, uma
+        // nova chamada a end() (por /tower leave, desconexão, etc) fazia
+        // nada (guard do topo), deixando o jogador com sessão "fantasma" pra
+        // sempre: playerToSession nunca limpo, isInSession() sempre true,
+        // todo comando/interface bloqueado pelo CommandWhitelistListener sem
+        // nenhum jeito de sair - nem relogar resolvia. Por isso todo o corpo
+        // fica num try/finally com o removeSession() garantido no finally.
+        try {
+            if (reason != EndReason.FINISH) {
+                FileConfiguration d = dungeon();
+                int reached = Math.max(0, this.floor);
+                long durationMs = (runStartedAtMs > 0L) ? (System.currentTimeMillis() - runStartedAtMs) : 0L;
+                if (runStartedAtMs > 0L && d != null) {
+                    recordRunToDatabase(false, reached, durationMs);
+                }
             }
+
+            announceSessionEnded(reason);
+
+            stopFloorMonitor();
+            clearTrackedMobs();
+            vanillaMobEntries.clear();
+            clearGroundItems(currentFloorSpawn);
+
+            FileConfiguration d = dungeon();
+
+            Location back = readArenaLocationSection(d, "return_spawn");
+            if (back == null) back = getFallbackSpawn();
+
+            final Location backFinal = back;
+            if (backFinal != null && backFinal.getWorld() != null) {
+                forEachOnline(p -> {
+                    try {
+                        forceAliveState(p);
+                        p.teleport(backFinal);
+                        protectBackAfterTeleport(p, backFinal);
+                    } catch (Throwable t) {
+                        // ✅ falha no teleporte de UM jogador não pode impedir a
+                        // limpeza da sessão nem o teleporte dos outros.
+                        plugin.getLogger().severe(log(
+                                "dungeon.end_teleport_failed",
+                                "Falha ao teleportar {player} de volta ao fim da dungeon: {err}",
+                                Map.of("player", p.getName(), "err", String.valueOf(t))
+                        ));
+                        t.printStackTrace();
+                    }
+                });
+            } else {
+                plugin.getLogger().severe(log(
+                        "dungeon.end_no_return_location",
+                        "Nenhum return_spawn/fallback válido para {dungeon} - jogadores não foram teleportados de volta.",
+                        Map.of("dungeon", dungeonId)
+                ));
+            }
+
+            deadThisFloor.clear();
+            entrySpawnByPlayer.clear();
+        } catch (Throwable t) {
+            plugin.getLogger().severe(log(
+                    "dungeon.end_failed",
+                    "end() falhou de forma inesperada: {err}",
+                    Map.of("err", String.valueOf(t))
+            ));
+            t.printStackTrace();
+        } finally {
+            plugin.getInfinityTowerManager().getSessionManager().removeSession(this);
         }
-
-        announceSessionEnded(reason);
-
-        stopFloorMonitor();
-        clearTrackedMobs();
-        vanillaMobEntries.clear();
-        clearGroundItems(currentFloorSpawn);
-
-        FileConfiguration d = dungeon();
-
-        Location back = readArenaLocationSection(d, "return_spawn");
-        if (back == null) back = getFallbackSpawn();
-
-        final Location backFinal = back;
-        if (backFinal != null) {
-            forEachOnline(p -> {
-                forceAliveState(p);
-                p.teleport(backFinal);
-                protectBackAfterTeleport(p, backFinal);
-            });
-        }
-
-        deadThisFloor.clear();
-        entrySpawnByPlayer.clear();
-
-        plugin.getInfinityTowerManager().getSessionManager().removeSession(this);
     }
 
     /**
@@ -1614,7 +1789,21 @@ public final class DungeonSession {
 
             for (String cmd : commands) {
                 if (cmd == null || cmd.isBlank()) continue;
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd.replace("{player}", p.getName()));
+                try {
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd.replace("{player}", p.getName()));
+                } catch (Exception ex) {
+                    // ✅ um comando de recompensa quebrado (typo, plugin fora do ar, etc)
+                    // não pode travar onFloorCleared() no meio - se propagar daqui, o
+                    // startCompletionCountdown()/finishDungeon() nunca roda e o jogador
+                    // fica preso pra sempre na sessão (isInSession=true), bloqueado pelo
+                    // CommandWhitelistListener de abrir qualquer outra interface do
+                    // servidor até relogar ou um admin remover a sessão na mão.
+                    plugin.getLogger().warning(log(
+                            "dungeon.reward_command_failed",
+                            "Comando de recompensa falhou: {cmd} ({err})",
+                            Map.of("cmd", String.valueOf(cmd), "err", String.valueOf(ex.getMessage()))
+                    ));
+                }
             }
         }
     }
@@ -1625,6 +1814,15 @@ public final class DungeonSession {
 
     private int getDelaySeconds(FileConfiguration d) {
         return d.getInt("next_floor_delay_seconds", 5);
+    }
+
+    // ✅ tempo antes do teleporte de volta ao completar a dungeon (último
+    // andar/boss) - separado do next_floor_delay_seconds (usado só entre
+    // andares) porque precisa ser maior o suficiente pro jogador se abaixar
+    // e pegar o loot que caiu no chão, principalmente do boss. Configurável
+    // por dungeon (chave completion_delay_seconds no yml), padrão 10s.
+    private int getCompletionDelaySeconds(FileConfiguration d) {
+        return Math.max(0, d.getInt("completion_delay_seconds", 10));
     }
 
     private void sendDungeonTitleToAll(FileConfiguration d, String titlePath, String subtitlePath, int floor, int delay) {
@@ -1766,6 +1964,13 @@ public final class DungeonSession {
         float pitch = (float) getDouble(map.get("pitch"), 0);
 
         return new Location(world, x, y, z, yaw, pitch);
+    }
+
+    /** return_spawn da arena (ou o spawn global de fallback). Usado também pela recuperação de jogador travado. */
+    public Location getReturnLocation() {
+        Location back = readArenaLocationSection(dungeon(), "return_spawn");
+        if (back == null || back.getWorld() == null) back = getFallbackSpawn();
+        return back;
     }
 
     private Location getFallbackSpawn() {

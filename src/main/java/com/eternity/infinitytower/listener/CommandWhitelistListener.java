@@ -148,7 +148,7 @@ public final class CommandWhitelistListener implements Listener {
 
         // 2) VERIFICA SE ESTÁ NA DUNGEON (sessão OU tag)
         var sessionManager = plugin.getInfinityTowerManager().getSessionManager();
-        boolean inSession = sessionManager.isInSession(p) || isInDungeonByTag(p);
+        boolean inSession = sessionManager.isInSession(p);
         if (!inSession) return; // fora
 
         // 3) BLOQUEIO RÍGIDO

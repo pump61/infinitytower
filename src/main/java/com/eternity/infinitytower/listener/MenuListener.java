@@ -89,12 +89,17 @@ public final class MenuListener implements Listener {
                     return;
                 }
 
-                if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
+                if (!checkAccessOnly(player, dungeonId)) {
                     player.closeInventory();
                     return;
                 }
 
                 if (!checkPartyMembersItems(player, party)) {
+                    player.closeInventory();
+                    return;
+                }
+
+                if (!consumeAccess(player, dungeonId)) {
                     player.closeInventory();
                     return;
                 }
@@ -177,14 +182,20 @@ public final class MenuListener implements Listener {
                 return;
             }
 
-            // ACCESS (do líder)
-            if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
+            // ACCESS (do líder) - só a checagem, sem consumir chave/cooldown ainda
+            if (!checkAccessOnly(player, dungeonId)) {
                 player.closeInventory();
                 return;
             }
 
             // ACCESS: item restrictions de TODOS os membros da party (não só o líder)
             if (!checkPartyMembersItems(player, party)) {
+                player.closeInventory();
+                return;
+            }
+
+            // só consome chave/cooldown depois de confirmar que TODO MUNDO passou
+            if (!consumeAccess(player, dungeonId)) {
                 player.closeInventory();
                 return;
             }
@@ -213,8 +224,21 @@ public final class MenuListener implements Listener {
         plugin.getInfinityTowerManager().startSolo(player, dungeonId);
     }
 
+    // ✅ ATENÇÃO: NÃO combinar checkAccessOnly() e consumeAccess() num só passo pra
+    // fluxos de PARTY - se o líder passar mas outro membro tiver item bloqueado
+    // (ver checkPartyMembersItems), a chave/cooldown já teria sido consumida antes
+    // de descobrir isso. Bug real reportado 2026-09-11: líder tentou iniciar,
+    // membro da party tinha maçã encantada (bloqueada), a dungeon não iniciou mas
+    // a chave do líder já tinha sido consumida por checkAccessAndConsumeIfNeeded()
+    // rodar tudo de uma vez só ANTES do checkPartyMembersItems(). Por isso agora
+    // esses dois fluxos chamam checkAccessOnly() -> checkPartyMembersItems() ->
+    // consumeAccess(), nessa ordem - só a versão SOLO (sem outros membros pra
+    // checar) ainda usa o combinado checkAccessAndConsumeIfNeeded().
     private boolean checkAccessAndConsumeIfNeeded(Player player, String dungeonId) {
+        return checkAccessOnly(player, dungeonId) && consumeAccess(player, dungeonId);
+    }
 
+    private boolean checkAccessOnly(Player player, String dungeonId) {
         ItemRestrictionManager.Violation violation = plugin.getItemRestrictionManager().check(player);
         if (violation != null) {
             sendItemViolation(player, violation);
@@ -229,6 +253,10 @@ public final class MenuListener implements Listener {
             return false;
         }
 
+        return true;
+    }
+
+    private boolean consumeAccess(Player player, String dungeonId) {
         if (plugin.getAccessLimiter().isEnabled(dungeonId)) {
             String result = plugin.getAccessLimiter().checkAndMark(player.getUniqueId(), dungeonId);
             if (result != null) {
@@ -246,6 +274,7 @@ public final class MenuListener implements Listener {
             }
         }
 
+        boolean requireKey = plugin.getKeyManager().requiresKey(dungeonId);
         if (requireKey && plugin.getKeyManager().consumeKeyOnEnter(dungeonId)) {
             if (!plugin.getKeyManager().consumeOneKey(player, dungeonId)) {
                 player.sendMessage(lang("messages.need_key_to_enter",

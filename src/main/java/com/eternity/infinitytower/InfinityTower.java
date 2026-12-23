@@ -13,6 +13,7 @@ import com.eternity.infinitytower.listener.MobFriendlyFireListener;
 import com.eternity.infinitytower.listener.PartyFriendlyFireListener;
 import com.eternity.infinitytower.listener.PlayerConnectionListener;
 import com.eternity.infinitytower.listener.StatsMenuListener;
+import com.eternity.infinitytower.listener.TowerBackpackListener;
 import com.eternity.infinitytower.listener.TowerMobListener;
 import com.eternity.infinitytower.listener.TowerSessionListener;
 import com.eternity.infinitytower.listener.TowerSpawnListener;
@@ -92,6 +93,9 @@ public final class InfinityTower extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new PartyFriendlyFireListener(this), this);
         getServer().getPluginManager().registerEvents(new MobFriendlyFireListener(this), this);
+
+        // ✅ BLOQUEIA MOCHILAS DO SLIMEFUN DENTRO DA DUNGEON
+        getServer().getPluginManager().registerEvents(new TowerBackpackListener(this), this);
 
         // ✅ BLOQUEIO DE COMANDOS NA DUNGEON (guarda referência p/ blockBackFor)
         this.commandWhitelistListener = new CommandWhitelistListener(this);

@@ -2,10 +2,12 @@ package com.eternity.infinitytower.listener;
 
 import com.eternity.infinitytower.InfinityTower;
 import com.eternity.infinitytower.party.Party;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
@@ -17,6 +19,22 @@ public final class PlayerConnectionListener implements Listener {
 
     public PlayerConnectionListener(InfinityTower plugin) {
         this.plugin = plugin;
+    }
+
+    /**
+     * Quem entra com estado de dungeon sobrando (servidor caiu no meio da run, versão antiga do
+     * plugin, sessão fantasma) é destravado sozinho: sai do mundo das arenas e volta ao normal.
+     * Não depende de staff nem de restart.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        final UUID id = event.getPlayer().getUniqueId();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null || !p.isOnline() || plugin.getInfinityTowerManager() == null) return;
+            var sm = plugin.getInfinityTowerManager().getSessionManager();
+            if (sm.needsRecovery(p)) sm.recover(p, "JOIN");
+        }, 5L);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

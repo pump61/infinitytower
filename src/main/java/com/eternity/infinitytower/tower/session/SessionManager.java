@@ -1,7 +1,12 @@
 package com.eternity.infinitytower.tower.session;
 
 import com.eternity.infinitytower.InfinityTower;
+import com.eternity.infinitytower.api.DungeonPlayerEnterEvent;
+import com.eternity.infinitytower.api.DungeonPlayerLeaveEvent;
 import com.eternity.infinitytower.party.Party;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
@@ -23,8 +28,47 @@ public final class SessionManager {
      */
     private final Map<String, Set<Integer>> occupiedArenas = new HashMap<>();
 
+    private final PlayerStateGuard guard;
+
     public SessionManager(InfinityTower plugin) {
         this.plugin = plugin;
+        this.guard = new PlayerStateGuard(plugin);
+    }
+
+    public PlayerStateGuard getGuard() {
+        return guard;
+    }
+
+    // =========================================
+    // BIND / UNBIND (único lugar que mexe em playerToSession)
+    // =========================================
+
+    private void bind(Player player, DungeonSession session) {
+        playerToSession.put(player.getUniqueId(), session.getSessionId());
+        guard.mark(player, session);
+        callSafely(new DungeonPlayerEnterEvent(player, session.getSessionId(), session.getDungeonId(), session.isPartyRun()));
+    }
+
+    /**
+     * Desliga o jogador da sessão: tira o mapeamento, libera o estado dele (se online) e avisa
+     * os outros plugins. Chamado em TODA saída (fim, leave, quit, kick, recuperação, shutdown).
+     */
+    private void unbind(UUID pid, UUID sessionId, String dungeonId, String reason) {
+        UUID mapped = playerToSession.get(pid);
+        if (mapped != null && (sessionId == null || mapped.equals(sessionId))) playerToSession.remove(pid);
+
+        Player p = Bukkit.getPlayer(pid);
+        if (p != null && p.isOnline()) guard.release(p);
+
+        callSafely(new DungeonPlayerLeaveEvent(pid, sessionId, dungeonId, reason));
+    }
+
+    private void callSafely(org.bukkit.event.Event event) {
+        try {
+            Bukkit.getPluginManager().callEvent(event);
+        } catch (Throwable t) {
+            plugin.getLogger().warning("Listener de " + event.getEventName() + " falhou: " + t);
+        }
     }
 
     // =========================================
@@ -33,12 +77,12 @@ public final class SessionManager {
 
     public boolean isInSession(Player player) {
         if (player == null) return false;
-        return playerToSession.containsKey(player.getUniqueId());
+        return getSession(player.getUniqueId()) != null;
     }
 
     public boolean isInSession(UUID playerId) {
         if (playerId == null) return false;
-        return playerToSession.containsKey(playerId);
+        return getSession(playerId) != null;
     }
 
     public DungeonSession getSession(Player player) {
@@ -50,7 +94,16 @@ public final class SessionManager {
         if (playerId == null) return null;
         UUID sid = playerToSession.get(playerId);
         if (sid == null) return null;
-        return sessions.get(sid);
+        DungeonSession s = sessions.get(sid);
+
+        // ✅ mapeamento fantasma (sessão que já não existe, já encerrou ou que não tem mais esse
+        // jogador): nunca deixar isso bloquear comando/mochila. Limpa na hora e libera o jogador.
+        if (s == null || s.isEnded() || !s.isPlayerInThisSession(playerId)) {
+            plugin.getLogger().warning("Mapeamento de dungeon órfão limpo para " + playerId + " (sessão " + sid + ").");
+            unbind(playerId, sid, s != null ? s.getDungeonId() : "unknown", "RECOVERY");
+            return null;
+        }
+        return s;
     }
 
     // =========================================
@@ -85,11 +138,9 @@ public final class SessionManager {
             return true;
         }
 
-        // PARTY -> membro sai sozinho
-        playerToSession.remove(pid);
-
-        // remove do set interno da sessão (teleporta só ele)
+        // PARTY -> membro sai sozinho (teleporta só ele, depois libera)
         s.removePlayer(player);
+        unbind(pid, s.getSessionId(), s.getDungeonId(), "LEAVE");
 
         // se ficou vazio, encerra
         if (s.getPlayers().isEmpty()) {
@@ -130,8 +181,8 @@ public final class SessionManager {
         }
 
         // membro desconectou: remove só ele
-        playerToSession.remove(pid);
         s.removePlayer(player);
+        unbind(pid, s.getSessionId(), s.getDungeonId(), "DISCONNECT");
 
         if (s.getPlayers().isEmpty()) {
             s.end(DungeonSession.EndReason.DISCONNECT);
@@ -263,9 +314,9 @@ public final class SessionManager {
         session.setPartyRun(false, player.getUniqueId());
 
         sessions.put(session.getSessionId(), session);
-        playerToSession.put(player.getUniqueId(), session.getSessionId());
 
         session.addPlayer(player);
+        bind(player, session);
 
         String logDungeonId = pick.arenaIndex <= 1 ? pick.baseId : (pick.baseId + "_arena" + pick.arenaIndex);
 
@@ -320,8 +371,8 @@ public final class SessionManager {
             Player p = plugin.getServer().getPlayer(pid);
             if (p == null || !p.isOnline()) continue;
 
-            playerToSession.put(pid, session.getSessionId());
             session.addPlayer(p);
+            bind(p, session);
             added++;
         }
 
@@ -354,14 +405,105 @@ public final class SessionManager {
     public void removeSession(DungeonSession session) {
         if (session == null) return;
 
-        sessions.remove(session.getSessionId());
+        UUID sid = session.getSessionId();
+        sessions.remove(sid);
+        releaseArena(session.getDungeonId(), session.getArenaIndex());
 
-        // usa cópia por segurança
-        for (UUID pid : new ArrayList<>(session.getPlayers())) {
-            playerToSession.remove(pid);
+        // ✅ limpa por ID de sessão, não pela lista de jogadores: qualquer UUID que ainda aponte
+        // pra essa sessão sai daqui, mesmo que tenha saído do set "players" antes (antes só quem
+        // ainda estava no set era limpo).
+        Set<UUID> toRelease = new LinkedHashSet<>(session.getPlayers());
+        for (Map.Entry<UUID, UUID> e : playerToSession.entrySet()) {
+            if (sid.equals(e.getValue())) toRelease.add(e.getKey());
         }
 
-        releaseArena(session.getDungeonId(), session.getArenaIndex());
+        String reason = session.getEndReason() != null ? session.getEndReason().name() : "LEAVE";
+        for (UUID pid : toRelease) {
+            unbind(pid, sid, session.getDungeonId(), reason);
+        }
+
+        if (plugin.getRunLogger() != null) {
+            plugin.getRunLogger().logEnd(sid, session.getDungeonId(), reason, toRelease);
+        }
+    }
+
+    // =========================================
+    // RECUPERAÇÃO (jogador travado fora de qualquer dungeon)
+    // =========================================
+
+    /** Mundos onde ficam as arenas (config dungeon.arena_worlds, padrão "dungeons"). */
+    public boolean isArenaWorld(org.bukkit.World world) {
+        if (world == null) return false;
+        List<String> worlds = plugin.getConfig().getStringList("dungeon.arena_worlds");
+        if (worlds.isEmpty()) worlds = List.of("dungeons");
+        for (String w : worlds) if (w.equalsIgnoreCase(world.getName())) return true;
+        return false;
+    }
+
+    /** Sinais de estado deixado pela InfinityTower num jogador que não está em sessão nenhuma. */
+    public boolean needsRecovery(Player p) {
+        if (p == null || isInSession(p)) return false;
+        if (playerToSession.containsKey(p.getUniqueId())) return true;
+        if (guard.isMarked(p) || !guard.legacyTags(p).isEmpty()) return true;
+        return isArenaWorld(p.getWorld()) && p.getGameMode() == GameMode.SPECTATOR;
+    }
+
+    /**
+     * Destrava um jogador: tira de qualquer sessão (real ou fantasma), tira do mundo das arenas
+     * se ainda estiver lá, e desfaz só o estado que é da InfinityTower. Devolve o que foi feito.
+     */
+    public List<String> recover(Player p, String source) {
+        List<String> done = new ArrayList<>();
+        if (p == null) return done;
+        UUID pid = p.getUniqueId();
+
+        String[] mark = guard.marker(p);
+        String dungeonId = mark != null ? mark[0] : null;
+        int arena = 1;
+        if (mark != null) {
+            try { arena = Integer.parseInt(mark[1]); } catch (NumberFormatException ignored) {}
+        }
+
+        DungeonSession real = getSession(pid);
+        if (real != null) {
+            dungeonId = real.getDungeonId();
+            arena = real.getArenaIndex();
+            leavePlayer(p);
+            done.add("removido da sessão ativa " + real.getDungeonId());
+        }
+
+        UUID ghost = playerToSession.get(pid);
+        if (ghost != null) {
+            unbind(pid, ghost, dungeonId != null ? dungeonId : "unknown", "RECOVERY");
+            done.add("mapeamento órfão removido");
+        }
+
+        if (isArenaWorld(p.getWorld())) {
+            Location back = null;
+            if (dungeonId != null && plugin.getDungeonRegistry().getDungeon(dungeonId) != null) {
+                back = new DungeonSession(plugin, dungeonId, arena).getReturnLocation();
+            }
+            if (back == null) back = new DungeonSession(plugin, "__fallback__", 1).getReturnLocation();
+            if (back != null && back.getWorld() != null && !isArenaWorld(back.getWorld())) {
+                p.teleport(back);
+                done.add("teleportado pra fora do mundo das arenas");
+            }
+        }
+
+        if (guard.isMarked(p)) done.add("marca de dungeon removida");
+        List<String> tags = guard.legacyTags(p);
+        if (!tags.isEmpty()) done.add("tags removidas: " + tags);
+        if (p.getGameMode() == GameMode.SPECTATOR || p.getGameMode() == GameMode.ADVENTURE) {
+            done.add("gamemode " + p.getGameMode() + " -> SURVIVAL");
+        }
+
+        try { p.closeInventory(); } catch (Throwable ignored) {}
+        guard.release(p);
+        done.add("estado ressincronizado");
+
+        plugin.getLogger().info("[Recuperação] " + p.getName() + " (" + source + "): " + String.join("; ", done));
+        if (plugin.getRunLogger() != null) plugin.getRunLogger().logRecovery(pid, source + " | " + String.join("; ", done));
+        return done;
     }
 
     // =========================================
@@ -399,6 +541,10 @@ public final class SessionManager {
     public void shutdownAll() {
         for (DungeonSession s : new ArrayList<>(sessions.values())) {
             s.end(DungeonSession.EndReason.SHUTDOWN);
+        }
+        // sobra (não deveria): libera quem ainda estiver mapeado, sem deixar marca pra trás
+        for (Map.Entry<UUID, UUID> e : new ArrayList<>(playerToSession.entrySet())) {
+            unbind(e.getKey(), e.getValue(), "unknown", "SHUTDOWN");
         }
         sessions.clear();
         playerToSession.clear();

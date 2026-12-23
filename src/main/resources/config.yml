@@ -47,6 +47,8 @@ tower:
     allowed_spawn_reasons:
       - CUSTOM
       - SPAWNER
+      - MOB_SUMMONED
+      - SLIME_SPLIT
 
 dungeon:
   command_whitelist:

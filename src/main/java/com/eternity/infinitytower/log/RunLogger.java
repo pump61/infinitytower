@@ -105,6 +105,37 @@ public final class RunLogger {
         for (UUID u : players) logJoin(u, dungeonId, mode);
     }
 
+    /** Fim de sessão (qualquer motivo) - antes não existia, então não dava pra saber como uma run acabou. */
+    public void logEnd(UUID sessionId, String dungeonId, String reason, Set<UUID> released) {
+        StringBuilder names = new StringBuilder("[");
+        if (released != null) {
+            boolean first = true;
+            for (UUID u : released) {
+                if (!first) names.append(",");
+                names.append(nameOf(u));
+                first = false;
+            }
+        }
+        names.append("]");
+
+        writeLine(fmt.format(Instant.now())
+                + " | END"
+                + " | " + (reason == null ? "UNKNOWN" : reason)
+                + " | dungeon=" + (dungeonId == null ? "unknown" : dungeonId)
+                + " | session=" + sessionId
+                + " | released=" + names
+                + "\n");
+    }
+
+    /** Jogador destravado (entrada no servidor com estado de dungeon sobrando, ou /tower admin unstuck). */
+    public void logRecovery(UUID playerUuid, String details) {
+        writeLine(fmt.format(Instant.now())
+                + " | RECOVERY"
+                + " | player=" + nameOf(playerUuid)
+                + " | " + details
+                + "\n");
+    }
+
     // =====================================================
     // HELPERS
     // =====================================================

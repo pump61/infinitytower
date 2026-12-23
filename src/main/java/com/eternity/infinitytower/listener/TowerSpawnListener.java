@@ -42,7 +42,7 @@ public final class TowerSpawnListener implements Listener {
 
         List<String> allowed = plugin.getConfig().getStringList("tower.tracking.allowed_spawn_reasons");
         if (allowed == null || allowed.isEmpty()) {
-            allowed = List.of("CUSTOM", "SPAWNER");
+            allowed = List.of("CUSTOM", "SPAWNER", "MOB_SUMMONED", "SLIME_SPLIT");
         }
 
         String reasonName = reason.name();

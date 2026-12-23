@@ -620,6 +620,50 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
 
                 switch (a) {
 
+                    case "unstuck", "destravar" -> {
+                        if (args.length < 3) {
+                            sender.sendMessage(TextUtil.color("&cUse: &f/tower admin unstuck <jogador>"));
+                            return true;
+                        }
+                        Player target = Bukkit.getPlayerExact(args[2]);
+                        if (target == null) {
+                            sender.sendMessage(TextUtil.color("&cJogador offline: &f" + args[2]
+                                    + "&c. Ele é destravado sozinho quando entrar."));
+                            return true;
+                        }
+                        var done = plugin.getInfinityTowerManager().getSessionManager()
+                                .recover(target, "ADMIN " + sender.getName());
+                        sender.sendMessage(TextUtil.color("&a" + target.getName() + " destravado: &f" + String.join("&7; &f", done)));
+                        return true;
+                    }
+
+                    case "check" -> {
+                        if (args.length < 3) {
+                            sender.sendMessage(TextUtil.color("&cUse: &f/tower admin check <jogador>"));
+                            return true;
+                        }
+                        Player target = Bukkit.getPlayerExact(args[2]);
+                        if (target == null) {
+                            sender.sendMessage(TextUtil.color("&cJogador offline: &f" + args[2]));
+                            return true;
+                        }
+                        var sm = plugin.getInfinityTowerManager().getSessionManager();
+                        var s = sm.getSession(target);
+                        String[] mark = sm.getGuard().marker(target);
+                        sender.sendMessage(TextUtil.color("&b" + target.getName() + "&7:"
+                                + " sessão=&f" + (s == null ? "nenhuma" : s.getDungeonId() + " arena " + s.getArenaIndex())
+                                + "&7 marca=&f" + (mark == null ? "não" : String.join("/", mark))
+                                + "&7 tags=&f" + sm.getGuard().legacyTags(target)
+                                + "&7 mundo=&f" + target.getWorld().getName()
+                                + "&7 modo=&f" + target.getGameMode()
+                                + "&7 voo=&f" + target.getAllowFlight()
+                                + "&7 colisão=&f" + target.isCollidable()
+                                + "&7 morto=&f" + target.isDead()
+                                + "&7 inventário aberto=&f" + target.getOpenInventory().getType()
+                                + "&7 precisa destravar=&f" + sm.needsRecovery(target)));
+                        return true;
+                    }
+
                     case "reload" -> {
                         plugin.getDungeonRegistry().reload();
                         sender.sendMessage(apply(lang("messages.admin_reloaded",
@@ -1302,7 +1346,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
         if (sub.equals("admin") && admin) {
             if (args.length == 2) {
                 return filter(List.of(
-                        "reload", "list", "create", "menu",
+                        "reload", "list", "create", "menu", "unstuck", "check",
                         "setup", "where", "setspawn", "addspawn", "clearspawns",
                         "setreturn", "setfloorspawn", "addfloorspawn", "clearfloorspawn", "mobspawn", "save", "cancel"
                 ), args[1]);
@@ -1312,6 +1356,11 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                 String a = args[1].toLowerCase(Locale.ROOT);
 
                 if (a.equals("menu")) return filter(List.of("solo", "party"), args[2]);
+                if (a.equals("unstuck") || a.equals("destravar") || a.equals("check")) {
+                    List<String> names = new ArrayList<>();
+                    for (Player online : Bukkit.getOnlinePlayers()) names.add(online.getName());
+                    return filter(names, args[2]);
+                }
                 if (a.equals("create")) return filter(List.of("my_tower", "solo_10"), args[2]);
 
                 if (a.equals("setup")) {
