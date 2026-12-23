@@ -37,14 +37,15 @@ public final class TowerStatsRepository {
         }
     }
 
-    public void recordRun(Set<UUID> players, String dungeonId, boolean finished, int reachedFloor, long durationMs) {
+    public void recordRun(Set<UUID> players, String dungeonId, boolean partyMode, boolean finished, int reachedFloor, long durationMs) {
         if (db == null || !db.isConnected()) return;
         if (dungeonId == null || dungeonId.isBlank()) return;
         if (players == null || players.isEmpty()) return;
 
         if (durationMs < 0) durationMs = 0;
 
-        Mode mode = (players.size() >= 2) ? Mode.PARTY : Mode.SOLO;
+        // o modo é o de quem ENTROU, não de quantos sobraram (senão party vira recorde solo)
+        Mode mode = partyMode ? Mode.PARTY : Mode.SOLO;
 
         for (UUID pid : players) {
             upsertPlayerDungeon(pid, dungeonId, mode, finished, reachedFloor, durationMs);
@@ -52,7 +53,7 @@ public final class TowerStatsRepository {
 
         if (!finished) return;
 
-        if (players.size() == 1) {
+        if (!partyMode) {
             UUID only = players.iterator().next();
             upsertBestPlayerIfBetter(dungeonId, only, durationMs);
         } else {

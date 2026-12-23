@@ -17,6 +17,14 @@ public final class TowerSessionListener implements Listener {
         this.plugin = plugin;
     }
 
+    /** O chão da arena é limpo a cada andar: item derrubado na morte sumiria. Não depende da gamerule do mundo. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void keepItems(PlayerDeathEvent event) {
+        if (!plugin.getInfinityTowerManager().getSessionManager().isInSession(event.getEntity())) return;
+        event.setKeepInventory(true);
+        event.getDrops().clear();
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
         if (event == null) return;

@@ -11,6 +11,13 @@ public final class DatabaseManager {
 
     private final InfinityTower plugin;
     private Connection connection;
+    private volatile long lastCheckMs = 0L;
+    private final java.util.concurrent.ExecutorService executor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "InfinityTower-DB");
+                t.setDaemon(true);
+                return t;
+            });
     private boolean mysql = false;
 
     public DatabaseManager(InfinityTower plugin) {
@@ -434,11 +441,49 @@ public final class DatabaseManager {
         return mysql;
     }
 
-    public Connection getConnection() {
+    public synchronized Connection getConnection() {
+        // MySQL derruba conexão ociosa e isClosed() não percebe: testa e reconecta
+        if (mysql && connection != null && System.currentTimeMillis() - lastCheckMs > 30_000L) {
+            lastCheckMs = System.currentTimeMillis();
+            try {
+                if (!connection.isValid(3)) {
+                    try { connection.close(); } catch (SQLException ignored) {}
+                    connectMySQL();
+                }
+            } catch (Exception e) {
+                plugin.getLogger().warning("Reconexão com o MySQL falhou: " + e.getMessage());
+            }
+        }
         return connection;
     }
 
+    /** Roda acesso a banco fora da thread principal, em ordem (uma thread só). */
+    public void runAsync(Runnable task) {
+        Runnable safe = () -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                plugin.getLogger().warning("Tarefa de banco falhou: " + t);
+            }
+        };
+        try {
+            executor.execute(safe);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            safe.run(); // desligando: grava na hora em vez de perder
+        }
+    }
+
     public void disconnect() {
+        // espera as gravações pendentes (fim de run no desligamento) antes de fechar
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                plugin.getLogger().warning("Banco: gravações pendentes não terminaram em 10s.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
         if (connection == null) return;
         try {
             connection.close();

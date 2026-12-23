@@ -27,7 +27,8 @@ public final class AccessLimiter {
         return d.getBoolean("access.limiter.enabled", false);
     }
 
-    public String checkAndMark(UUID playerId, String dungeonId) {
+    /** null = pode entrar; "cooldown:<s>" ou "daylimit" = não pode. Não marca nada. */
+    public String check(UUID playerId, String dungeonId) {
         FileConfiguration d = plugin.getDungeonRegistry().getDungeon(dungeonId);
         if (d == null) return null;
 
@@ -72,15 +73,23 @@ public final class AccessLimiter {
             }
         }
 
-        // passou: marca
-        if (cooldown > 0) {
-            lastEnter.computeIfAbsent(playerId, k -> new HashMap<>()).put(did, System.currentTimeMillis());
-        }
-        if (maxPerDay > 0) {
-            Map<String, Integer> map = dayCount.computeIfAbsent(playerId, k -> new HashMap<>());
-            map.put(did, map.getOrDefault(did, 0) + 1);
-        }
-
         return null; // ok
+    }
+
+    /** Registra a entrada (chamar só depois que todo mundo passou em {@link #check}). */
+    public void mark(UUID playerId, String dungeonId) {
+        if (!isEnabled(dungeonId)) return;
+        String did = dungeonId.toLowerCase(Locale.ROOT);
+        lastEnter.computeIfAbsent(playerId, k -> new HashMap<>()).put(did, System.currentTimeMillis());
+        dayCount.computeIfAbsent(playerId, k -> new HashMap<>()).merge(did, 1, Integer::sum);
+    }
+
+    /** Desfaz {@link #mark} quando a entrada falhou por problema do servidor. */
+    public void unmark(UUID playerId, String dungeonId) {
+        String did = dungeonId.toLowerCase(Locale.ROOT);
+        Map<String, Long> last = lastEnter.get(playerId);
+        if (last != null) last.remove(did);
+        Map<String, Integer> count = dayCount.get(playerId);
+        if (count != null) count.computeIfPresent(did, (k, v) -> v > 1 ? v - 1 : null);
     }
 }

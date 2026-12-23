@@ -8,7 +8,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.UUID;
@@ -42,10 +41,8 @@ public final class PlayerConnectionListener implements Listener {
         handleDisconnect(event.getPlayer());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onKick(PlayerKickEvent event) {
-        handleDisconnect(event.getPlayer());
-    }
+    // PlayerKickEvent não é tratado de propósito: pode ser cancelado por outro plugin, e um kick
+    // que acontece de verdade sempre dispara PlayerQuitEvent.
 
     private void handleDisconnect(Player player) {
         if (player == null) return;
@@ -57,8 +54,9 @@ public final class PlayerConnectionListener implements Listener {
             if (plugin.getInfinityTowerManager() != null && plugin.getInfinityTowerManager().getSessionManager() != null) {
                 plugin.getInfinityTowerManager().getSessionManager().handlePlayerQuit(player);
             }
-        } catch (Throwable ignored) {
-            // não derruba servidor
+        } catch (Throwable t) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Falha ao tirar " + player.getName() + " da dungeon na desconexão", t);
         }
 
         // 2) Party cleanup (líder disband / membro remove)
@@ -75,6 +73,9 @@ public final class PlayerConnectionListener implements Listener {
                     }
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Falha ao tirar " + player.getName() + " da party na desconexão", t);
+        }
     }
 }

@@ -2,22 +2,33 @@ package com.eternity.infinitytower.listener;
 
 import com.eternity.infinitytower.InfinityTower;
 import com.eternity.infinitytower.util.TextUtil;
+import io.github.thebusybiscuit.slimefun4.api.events.PlayerRightClickEvent;
 import io.github.thebusybiscuit.slimefun4.api.player.PlayerBackpack;
+import io.github.thebusybiscuit.slimefun4.implementation.items.backpacks.SlimefunBackpack;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
-import org.bukkit.inventory.InventoryHolder;
-
-import java.util.Locale;
+import org.bukkit.inventory.Inventory;
 
 /**
- * Impede abrir mochilas do Slimefun (SlimefunBackpack/EnderBackpack/etc, todas
- * expõem InventoryHolder como PlayerBackpack) enquanto o player está dentro de
- * uma dungeon. Sem isso, o player consegue guardar itens restritos (proibidos
- * pelo ItemRestrictionManager na entrada) dentro da mochila e usá-los lá dentro.
+ * Impede usar mochilas do Slimefun dentro da dungeon (senão dá pra levar itens proibidos nelas).
+ *
+ * NUNCA cancelar o InventoryOpenEvent de uma mochila. O BackpackListener do Slimefun registra
+ * "jogador X está com a mochila aberta" logo depois de abrir, sem conferir se abriu mesmo, e só
+ * apaga no InventoryCloseEvent. Com a abertura cancelada o fechamento nunca vem: o registro fica
+ * preso por UUID (não sai nem no relog) e o Slimefun passa a negar mochila, NPC e shulker pro
+ * jogador até o servidor reiniciar. Era essa a causa do "terminei a torre e não consigo mexer em
+ * nada" (ago-dez/2026).
+ *
+ * Por isso: barra o clique ANTES do Slimefun começar a abrir; e, se alguma mochila abrir por outro
+ * caminho, deixa abrir travada e fecha no tick seguinte, o que limpa o registro.
  */
 public final class TowerBackpackListener implements Listener {
 
@@ -27,38 +38,50 @@ public final class TowerBackpackListener implements Listener {
         this.plugin = plugin;
     }
 
-    private boolean isInDungeonByTag(Player p) {
-        for (String t : p.getScoreboardTags()) {
-            if (t != null && t.startsWith(CommandWhitelistListener.PLAYER_TAG_PREFIX)) return true;
-        }
-        return false;
+    private boolean isRestricted(HumanEntity human) {
+        if (!(human instanceof Player p)) return false;
+        if (p.hasPermission("infinitytower.admin") || p.hasPermission("infinitytower.commandbypass")) return false;
+        return plugin.getInfinityTowerManager().getSessionManager().isInSession(p);
     }
 
-    private String msg(String path, String def) {
-        return TextUtil.color(TextUtil.withIcon(plugin.getLang().getString(path, def)));
+    private static boolean isBackpack(Inventory inv) {
+        return inv != null && inv.getHolder(false) instanceof PlayerBackpack;
     }
 
-    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    private void warn(HumanEntity human) {
+        human.sendMessage(TextUtil.color(TextUtil.withIcon(plugin.getLang().getString(
+                "messages.backpack_blocked_in_dungeon",
+                "&cVocê não pode abrir mochilas dentro da dungeon."))));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onUse(PlayerRightClickEvent event) {
+        if (!(event.getSlimefunItem().orElse(null) instanceof SlimefunBackpack)) return;
+        if (!isRestricted(event.getPlayer())) return;
+
+        event.setUseItem(Event.Result.DENY);
+        warn(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onOpen(InventoryOpenEvent event) {
-
-        InventoryHolder holder = event.getInventory().getHolder(false);
-        if (!(holder instanceof PlayerBackpack)) return;
+        if (!isBackpack(event.getInventory()) || !isRestricted(event.getPlayer())) return;
 
         HumanEntity human = event.getPlayer();
-        if (!(human instanceof Player)) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!isBackpack(human.getOpenInventory().getTopInventory())) return;
+            human.closeInventory();
+            warn(human);
+        });
+    }
 
-        Player p = (Player) human;
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onClick(InventoryClickEvent event) {
+        if (isBackpack(event.getView().getTopInventory()) && isRestricted(event.getWhoClicked())) event.setCancelled(true);
+    }
 
-        if (p.hasPermission("infinitytower.admin") || p.hasPermission("infinitytower.commandbypass")) return;
-
-        var sessionManager = plugin.getInfinityTowerManager().getSessionManager();
-        boolean inSession = sessionManager.isInSession(p);
-        if (!inSession) return;
-
-        event.setCancelled(true);
-        p.sendMessage(msg(
-                "messages.backpack_blocked_in_dungeon",
-                "&cVocê não pode abrir mochilas dentro da dungeon."
-        ));
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onDrag(InventoryDragEvent event) {
+        if (isBackpack(event.getView().getTopInventory()) && isRestricted(event.getWhoClicked())) event.setCancelled(true);
     }
 }

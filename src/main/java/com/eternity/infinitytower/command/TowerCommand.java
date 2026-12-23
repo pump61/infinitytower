@@ -28,6 +28,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
         final String prefix; // "" or "dungeon_arena2."
         final File file;
         final YamlConfiguration cfg;
+        final long loadedAt;
 
         SetupContext(String dungeonId, int arenaIndex, String prefix, File file, YamlConfiguration cfg) {
             this.dungeonId = dungeonId;
@@ -35,6 +36,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
             this.prefix = prefix;
             this.file = file;
             this.cfg = cfg;
+            this.loadedAt = file.lastModified();
         }
     }
 
@@ -665,7 +667,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                     }
 
                     case "reload" -> {
-                        plugin.getDungeonRegistry().reload();
+                        plugin.reloadAll();
                         sender.sendMessage(apply(lang("messages.admin_reloaded",
                                         "&aDungeons recarregadas. Total: &f{count}"),
                                 Map.of("{count}", String.valueOf(plugin.getDungeonRegistry().getDungeonIds().size()))));
@@ -762,9 +764,19 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                         }
                         if (arena < 1) arena = 1;
 
-                        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
+                        // load() direto: loadConfiguration() engole YAML quebrado e devolve vazio, e o
+                        // /tower admin save gravaria esse vazio por cima da dungeon inteira
+                        YamlConfiguration cfg = new YamlConfiguration();
+                        try {
+                            cfg.load(file);
+                        } catch (Exception e) {
+                            p.sendMessage(TextUtil.color("&cO arquivo " + file.getName() + " está com erro, corrija antes: &f" + e.getMessage()));
+                            return true;
+                        }
 
-                        String prefix = "";
+                        // dungeon "extra" mora numa seção do arquivo; sem isso o setup alterava a principal
+                        String extraKey = plugin.getDungeonRegistry().getExtraKey(dungeonId);
+                        String prefix = extraKey == null ? "" : extraKey + ".";
                         if (arena > 1) {
                             String key = dungeonId + "_arena" + arena;
                             if (cfg.getConfigurationSection(key) == null) {
@@ -810,6 +822,11 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                         SetupContext sc = setups.get(p.getUniqueId());
                         if (sc == null) {
                             p.sendMessage(lang("setup.save_not_in_setup", "&cVocê não está em setup."));
+                            return true;
+                        }
+
+                        if (sc.file.lastModified() != sc.loadedAt) {
+                            p.sendMessage(TextUtil.color("&cO arquivo da dungeon mudou desde que você abriu o setup. Pra não apagar essa mudança nada foi salvo: use &f/tower admin cancel &ce refaça."));
                             return true;
                         }
 
@@ -891,6 +908,9 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                         List<Map<?, ?>> raw = sc.cfg.getMapList(path);
                         List<Map<String, Object>> list = new ArrayList<>();
                         for (Map<?, ?> m : raw) list.add(new HashMap<>((Map<String, Object>) m));
+                        // ponto único (setfloorspawn) é uma seção, não lista: aproveita como 1º ponto
+                        var single = sc.cfg.getConfigurationSection(path);
+                        if (single != null) list.add(new LinkedHashMap<>(single.getValues(false)));
                         list.add(locMap(p.getLocation()));
                         sc.cfg.set(path, list);
 
@@ -1071,33 +1091,41 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
                             return true;
                         }
 
-                        List<Map<String, Object>> spawns = new ArrayList<>();
-                        Object firstSpawnsObj = mobs.get(0).get("spawns");
-                        if (firstSpawnsObj instanceof List<?> l) {
-                            for (Object o : l) {
-                                if (o instanceof Map<?, ?> mm) spawns.add(new HashMap<>((Map<String, Object>) mm));
-                            }
-                        }
-
-                        if (action.equals("clear")) {
-                            spawns.clear();
-                        } else if (action.equals("set")) {
-                            spawns.clear();
-                            spawns.add(locMap(p.getLocation()));
-                        } else if (action.equals("add")) {
-                            spawns.add(locMap(p.getLocation()));
-                        } else {
+                        if (!action.equals("add") && !action.equals("set") && !action.equals("clear")) {
                             p.sendMessage(lang("setup.usage_mobspawn", "&cUse: &f/tower admin mobspawn <add|set|clear> <floor>"));
                             return true;
                         }
 
+                        // opcional: nº do mob na lista do andar (1, 2, 3...). Sem ele, vale pra todos,
+                        // mas cada mob mantém os próprios pontos
+                        int onlyMob = 0;
+                        if (args.length >= 5) {
+                            try { onlyMob = Integer.parseInt(args[4]); } catch (NumberFormatException ignored) {}
+                            if (onlyMob < 1 || onlyMob > mobs.size()) {
+                                p.sendMessage(TextUtil.color("&cMob inválido: use de 1 a " + mobs.size() + "."));
+                                return true;
+                            }
+                        }
+
+                        List<Map<String, Object>> spawns = new ArrayList<>();
                         List<Map<String, Object>> newMobList = new ArrayList<>();
+                        int mobNumber = 0;
                         for (Map<?, ?> mob : mobs) {
+                            mobNumber++;
                             Map<String, Object> copy = new LinkedHashMap<>();
                             for (var e : mob.entrySet()) {
                                 copy.put(String.valueOf(e.getKey()), e.getValue());
                             }
-                            copy.put("spawns", spawns);
+                            if (onlyMob == 0 || onlyMob == mobNumber) {
+                                spawns = new ArrayList<>();
+                                if (action.equals("add") && mob.get("spawns") instanceof List<?> l) {
+                                    for (Object o : l) {
+                                        if (o instanceof Map<?, ?> mm) spawns.add(new HashMap<>((Map<String, Object>) mm));
+                                    }
+                                }
+                                if (!action.equals("clear")) spawns.add(locMap(p.getLocation()));
+                                copy.put("spawns", spawns);
+                            }
                             newMobList.add(copy);
                         }
                         sc.cfg.set(mobsPath, newMobList);
@@ -1162,7 +1190,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
             p.sendMessage(TextUtil.color("&f/tower admin setfloorspawn <floor> &7- 1 ponto só (todos juntos)"));
             p.sendMessage(TextUtil.color("&f/tower admin addfloorspawn <floor> &7- soma ponto (distribui a party)"));
             p.sendMessage(TextUtil.color("&f/tower admin clearfloorspawn <floor>"));
-            p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor>"));
+            p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor> [nº do mob]"));
             p.sendMessage(TextUtil.color("&f/tower admin save &7/ &f/tower admin cancel"));
 
             p.sendMessage(lang("help.admin_menu", "&f/tower menu <solo|party> [player]"));
@@ -1186,7 +1214,7 @@ public final class TowerCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(TextUtil.color("&f/tower admin setfloorspawn <floor> &7- 1 ponto só (todos juntos)"));
         p.sendMessage(TextUtil.color("&f/tower admin addfloorspawn <floor> &7- soma ponto (distribui a party)"));
         p.sendMessage(TextUtil.color("&f/tower admin clearfloorspawn <floor>"));
-        p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor>"));
+        p.sendMessage(TextUtil.color("&f/tower admin mobspawn add|set|clear <floor> [nº do mob]"));
         p.sendMessage(TextUtil.color("&f/tower admin save &7/ &f/tower admin cancel"));
 
         p.sendMessage(lang("help.admin_menu", "&f/tower menu <solo|party> [player]"));

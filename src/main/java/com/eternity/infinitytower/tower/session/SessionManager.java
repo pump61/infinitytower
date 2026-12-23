@@ -96,9 +96,12 @@ public final class SessionManager {
         if (sid == null) return null;
         DungeonSession s = sessions.get(sid);
 
+        // end() em andamento (respawn/teleporte disparam eventos): o finally dele já solta o jogador
+        if (s != null && s.isEnded()) return null;
+
         // ✅ mapeamento fantasma (sessão que já não existe, já encerrou ou que não tem mais esse
         // jogador): nunca deixar isso bloquear comando/mochila. Limpa na hora e libera o jogador.
-        if (s == null || s.isEnded() || !s.isPlayerInThisSession(playerId)) {
+        if (s == null || !s.isPlayerInThisSession(playerId)) {
             plugin.getLogger().warning("Mapeamento de dungeon órfão limpo para " + playerId + " (sessão " + sid + ").");
             unbind(playerId, sid, s != null ? s.getDungeonId() : "unknown", "RECOVERY");
             return null;
@@ -114,7 +117,7 @@ public final class SessionManager {
      * Regras:
      * - SOLO: encerra a sessão (LEAVE)
      * - PARTY:
-     *    - líder: encerra a sessão (todo mundo sai) (LEAVE)
+     *    - líder: encerra a sessão (todo mundo sai) (LEAVE), menos durante a coleta final da vitória
      *    - membro: sai sozinho e sessão continua
      */
     public boolean leavePlayer(Player player) {
@@ -133,7 +136,7 @@ public final class SessionManager {
 
         // PARTY -> líder encerra tudo
         UUID leader = s.getPartyLeader();
-        if (leader != null && leader.equals(pid)) {
+        if (leader != null && leader.equals(pid) && !s.isCompleted()) {
             s.end(DungeonSession.EndReason.LEAVE);
             return true;
         }
@@ -175,7 +178,7 @@ public final class SessionManager {
         }
 
         UUID leader = s.getPartyLeader();
-        if (leader != null && leader.equals(pid)) {
+        if (leader != null && leader.equals(pid) && !s.isCompleted()) {
             s.end(DungeonSession.EndReason.DISCONNECT);
             return;
         }
@@ -245,6 +248,14 @@ public final class SessionManager {
         return null;
     }
 
+    /** Tem arena livre agora? (consultar antes de gastar a chave) */
+    public boolean hasFreeArena(String dungeonId) {
+        ArenaPick pick = pickArena(dungeonId);
+        if (pick == null) return false;
+        releaseArena(pick.baseId, pick.arenaIndex);
+        return true;
+    }
+
     private void releaseArena(String baseIdRaw, int arenaIndex) {
         if (baseIdRaw == null) return;
 
@@ -302,7 +313,7 @@ public final class SessionManager {
         if (player == null) return null;
 
         DungeonSession old = getSession(player);
-        if (old != null) old.end(DungeonSession.EndReason.LEAVE);
+        if (old != null) leavePlayer(player);
 
         ArenaPick pick = pickArena(dungeonId);
         if (pick == null) {
@@ -339,8 +350,8 @@ public final class SessionManager {
 
         // encerra sessões antigas de quem estiver online (ou mapeado)
         for (UUID pid : party.getMembers()) {
-            DungeonSession old = getSession(pid);
-            if (old != null) old.end(DungeonSession.EndReason.LEAVE);
+            Player member = plugin.getServer().getPlayer(pid);
+            if (member != null) leavePlayer(member);
         }
 
         // limpa mapping de quem estiver offline
@@ -526,6 +537,17 @@ public final class SessionManager {
     public void handleMobDeath(LivingEntity entity) {
         DungeonSession session = findByMobTags(entity);
         if (session != null) session.handleMobDeath(entity);
+    }
+
+    /**
+     * Mob nosso que voltou com o chunk mas não pertence a nenhuma run ativa (servidor caiu no meio,
+     * sobra de andar anterior): remove, senão fica vivo na arena pra próxima run.
+     */
+    public void handleEntityLoad(LivingEntity entity) {
+        boolean ours = entity.getScoreboardTags().stream().anyMatch(t -> t.startsWith(DungeonSession.TAG_PREFIX));
+        if (!ours) return;
+        DungeonSession s = findByMobTags(entity);
+        if (s == null || !s.isTracking(entity.getUniqueId())) entity.remove();
     }
 
     public void handleMobSpawn(LivingEntity entity) {

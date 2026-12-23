@@ -11,6 +11,10 @@ import org.bukkit.OfflinePlayer;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 public final class InfinityTowerExpansion extends PlaceholderExpansion {
 
@@ -18,6 +22,33 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
 
     public InfinityTowerExpansion(InfinityTower plugin) {
         this.plugin = plugin;
+    }
+
+    private record Cached(Object value, long atMs) {}
+
+    private static final long CACHE_MS = 10_000L;
+    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    private final Set<String> loading = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Nunca consulta o banco na thread de quem pediu (scoreboard/holograma pedem o tempo todo):
+     * devolve o último valor conhecido e, se estiver velho, atualiza em segundo plano.
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T cached(String key, Supplier<T> loader, T def) {
+        Cached c = cache.get(key);
+        long now = System.currentTimeMillis();
+        if ((c == null || now - c.atMs() > CACHE_MS) && loading.add(key)) {
+            plugin.getDatabaseManager().runAsync(() -> {
+                try {
+                    if (cache.size() > 2000) cache.clear();
+                    cache.put(key, new Cached(loader.get(), System.currentTimeMillis()));
+                } finally {
+                    loading.remove(key);
+                }
+            });
+        }
+        return c == null || c.value() == null ? def : (T) c.value();
     }
 
     @Override
@@ -81,7 +112,8 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
             PlayerStatsRepository repo = plugin.getPlayerStatsRepository();
             if (repo == null) return "0";
 
-            PlayerStatsRepository.PlayerStats st = repo.getStats(p.getUniqueId());
+            PlayerStatsRepository.PlayerStats st = cached(
+                    "stats:" + p.getUniqueId(), () -> repo.getStats(p.getUniqueId()), PlayerStatsRepository.PlayerStats.empty());
 
             long soloRuns = st.soloRuns;
             long soloWins = st.soloWins;
@@ -144,13 +176,15 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
             } catch (Exception e) {
                 return "";
             }
+            if (pos < 1 || pos > 50) return "";
 
             TowerStatsRepository repo = plugin.getTowerStatsRepository();
             if (repo == null) return "";
 
-            List<com.eternity.infinitytower.manager.RankingManager.Entry> top = isFloor
-                    ? repo.selectTopBestFloor(dungeonId, Math.max(1, pos))
-                    : repo.selectTopWins(dungeonId, Math.max(1, pos));
+            List<com.eternity.infinitytower.manager.RankingManager.Entry> top = cached(
+                    (isFloor ? "floor:" : "wins:") + dungeonId,
+                    () -> isFloor ? repo.selectTopBestFloor(dungeonId, 50) : repo.selectTopWins(dungeonId, 50),
+                    List.of());
 
             if (top.size() < pos) {
                 return field.equals("value") ? "0" : "-";
@@ -197,7 +231,8 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
             TowerStatsRepository repo = plugin.getTowerStatsRepository();
             if (repo == null) return "";
 
-            var rec = repo.selectBestPlayerRecord(dungeonId);
+            final String recId = dungeonId;
+            var rec = cached("bestplayer:" + recId, () -> repo.selectBestPlayerRecord(recId), null);
             if (rec == null) return field.equals("time_ms") ? "0" : "-";
 
             return switch (field) {
@@ -229,7 +264,8 @@ public final class InfinityTowerExpansion extends PlaceholderExpansion {
             TowerStatsRepository repo = plugin.getTowerStatsRepository();
             if (repo == null) return "";
 
-            var rec = repo.selectBestPartyRecord(dungeonId);
+            final String recId = dungeonId;
+            var rec = cached("bestparty:" + recId, () -> repo.selectBestPartyRecord(recId), null);
             if (rec == null) return field.equals("time_ms") ? "0" : "-";
 
             return switch (field) {

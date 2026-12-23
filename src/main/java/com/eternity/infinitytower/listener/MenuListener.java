@@ -4,13 +4,18 @@ import com.eternity.infinitytower.InfinityTower;
 import com.eternity.infinitytower.key.ItemRestrictionManager;
 import com.eternity.infinitytower.menu.MenuManager;
 import com.eternity.infinitytower.party.Party;
+import com.eternity.infinitytower.tower.session.DungeonSession;
 import com.eternity.infinitytower.util.TextUtil;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +26,12 @@ public final class MenuListener implements Listener {
 
     public MenuListener(InfinityTower plugin) {
         this.plugin = plugin;
+    }
+
+    /** Sem isso dava pra arrastar um item pra um espaço vazio do menu e perder ele ao fechar. */
+    @EventHandler
+    public void onDrag(InventoryDragEvent event) {
+        if (plugin.getMenuManager().isTowerMenu(event.getInventory())) event.setCancelled(true);
     }
 
     @EventHandler
@@ -94,38 +105,19 @@ public final class MenuListener implements Listener {
                     return;
                 }
 
-                if (!checkPartyMembersItems(player, party)) {
-                    player.closeInventory();
-                    return;
-                }
-
-                if (!consumeAccess(player, dungeonId)) {
+                if (!checkPartyMembersItems(player, party) || !checkPartyMembersFree(player, party, dungeonId)) {
                     player.closeInventory();
                     return;
                 }
 
                 player.closeInventory();
-
-                var session = plugin.getInfinityTowerManager()
-                        .getSessionManager()
-                        .createPartySession(party, dungeonId);
-
-                if (session == null) {
-                    player.sendMessage(lang("messages.party_start_failed",
-                            "&cNão foi possível iniciar a dungeon em party."));
-                }
-
+                enter(player, party, dungeonId);
                 return;
             }
 
             // sem party (ou dungeon marcada como SOLO): entra sozinho
-            if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
-                player.closeInventory();
-                return;
-            }
-
             player.closeInventory();
-            plugin.getInfinityTowerManager().startSolo(player, dungeonId);
+            if (checkAccessOnly(player, dungeonId)) enter(player, null, dungeonId);
             return;
         }
 
@@ -150,13 +142,8 @@ public final class MenuListener implements Listener {
             }
 
             // ACCESS: key + limiter + consume
-            if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
-                player.closeInventory();
-                return;
-            }
-
             player.closeInventory();
-            plugin.getInfinityTowerManager().startSolo(player, dungeonId);
+            if (checkAccessOnly(player, dungeonId)) enter(player, null, dungeonId);
             return;
         }
 
@@ -189,53 +176,107 @@ public final class MenuListener implements Listener {
             }
 
             // ACCESS: item restrictions de TODOS os membros da party (não só o líder)
-            if (!checkPartyMembersItems(player, party)) {
+            if (!checkPartyMembersItems(player, party) || !checkPartyMembersFree(player, party, dungeonId)) {
                 player.closeInventory();
                 return;
             }
 
             // só consome chave/cooldown depois de confirmar que TODO MUNDO passou
-            if (!consumeAccess(player, dungeonId)) {
-                player.closeInventory();
-                return;
-            }
-
             player.closeInventory();
-
-            var session = plugin.getInfinityTowerManager()
-                    .getSessionManager()
-                    .createPartySession(party, dungeonId);
-
-            if (session == null) {
-                player.sendMessage(lang("messages.party_start_failed",
-                        "&cNão foi possível iniciar a dungeon em party."));
-            }
-
+            enter(player, party, dungeonId);
             return;
         }
 
         // ✅ Sem party: entra SOLO numa dungeon PARTY
-        if (!checkAccessAndConsumeIfNeeded(player, dungeonId)) {
-            player.closeInventory();
+        player.closeInventory();
+        if (checkAccessOnly(player, dungeonId)) enter(player, null, dungeonId);
+    }
+
+    /**
+     * Único caminho de entrada (solo ou party), depois de todas as checagens que não gastam nada.
+     * Ordem importa: arena livre -> limite -> chave -> sessão. A chave só sai quando já dá pra
+     * entrar, e volta se a run não começar ou acabar por falha do servidor.
+     */
+    private void enter(Player player, Party party, String dungeonId) {
+        var sessions = plugin.getInfinityTowerManager().getSessionManager();
+        var limiter = plugin.getAccessLimiter();
+        var keys = plugin.getKeyManager();
+
+        if (!sessions.hasFreeArena(dungeonId)) {
+            player.sendMessage(lang("messages.no_free_arena",
+                    "&cTodas as arenas dessa dungeon estão em uso. Sua chave não foi gasta, tente de novo em instantes."));
             return;
         }
 
-        player.closeInventory();
-        plugin.getInfinityTowerManager().startSolo(player, dungeonId);
+        boolean keyTaken = keys.requiresKey(dungeonId) && keys.consumeKeyOnEnter(dungeonId);
+        if (keyTaken && !keys.consumeOneKey(player, dungeonId)) {
+            player.sendMessage(lang("messages.need_key_to_enter",
+                    "&cVocê precisa da chave para entrar nessa torre."));
+            return;
+        }
+
+        List<UUID> entrants = new ArrayList<>();
+        if (party == null) entrants.add(player.getUniqueId());
+        else for (UUID id : party.getMembers()) if (plugin.getServer().getPlayer(id) != null) entrants.add(id);
+        entrants.forEach(id -> limiter.mark(id, dungeonId));
+
+        final UUID payer = player.getUniqueId();
+        Runnable refund = () -> {
+            entrants.forEach(id -> limiter.unmark(id, dungeonId));
+            if (!keyTaken) return;
+
+            Player online = plugin.getServer().getPlayer(payer);
+            ItemStack key = keys.buildKeyItem(dungeonId, 1);
+            if (online == null || key == null) {
+                plugin.getLogger().warning("Chave de " + dungeonId + " não pôde ser devolvida para " + payer);
+                return;
+            }
+            online.getInventory().addItem(key).values()
+                    .forEach(left -> online.getWorld().dropItemNaturally(online.getLocation(), left));
+            online.sendMessage(lang("messages.key_refunded", "&aA dungeon foi interrompida e sua chave foi devolvida."));
+            plugin.getLogger().info("Chave de " + dungeonId + " devolvida para " + online.getName());
+        };
+
+        DungeonSession session = null;
+        try {
+            session = party == null
+                    ? plugin.getInfinityTowerManager().startSolo(player, dungeonId)
+                    : sessions.createPartySession(party, dungeonId);
+        } catch (Throwable t) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Falha ao iniciar " + dungeonId, t);
+            session = sessions.getSession(player);
+            if (session != null) session.end(DungeonSession.EndReason.ERROR);
+        }
+
+        if (session == null || session.isEnded()) {
+            refund.run();
+            if (party != null) player.sendMessage(lang("messages.party_start_failed",
+                    "&cNão foi possível iniciar a dungeon em party."));
+            return;
+        }
+        session.setRefund(refund);
     }
 
-    // ✅ ATENÇÃO: NÃO combinar checkAccessOnly() e consumeAccess() num só passo pra
-    // fluxos de PARTY - se o líder passar mas outro membro tiver item bloqueado
-    // (ver checkPartyMembersItems), a chave/cooldown já teria sido consumida antes
-    // de descobrir isso. Bug real reportado 2026-09-11: líder tentou iniciar,
-    // membro da party tinha maçã encantada (bloqueada), a dungeon não iniciou mas
-    // a chave do líder já tinha sido consumida por checkAccessAndConsumeIfNeeded()
-    // rodar tudo de uma vez só ANTES do checkPartyMembersItems(). Por isso agora
-    // esses dois fluxos chamam checkAccessOnly() -> checkPartyMembersItems() ->
-    // consumeAccess(), nessa ordem - só a versão SOLO (sem outros membros pra
-    // checar) ainda usa o combinado checkAccessAndConsumeIfNeeded().
-    private boolean checkAccessAndConsumeIfNeeded(Player player, String dungeonId) {
-        return checkAccessOnly(player, dungeonId) && consumeAccess(player, dungeonId);
+    /** Ninguém da party pode estar em outra run (seria arrancado dela) nem estourar o limite de entradas. */
+    private boolean checkPartyMembersFree(Player leader, Party party, String dungeonId) {
+        for (UUID id : party.getMembers()) {
+            if (id.equals(leader.getUniqueId())) continue;
+            Player member = plugin.getServer().getPlayer(id);
+            if (member == null) continue;
+
+            if (plugin.getInfinityTowerManager().getSessionManager().isInSession(member)) {
+                leader.sendMessage(apply(lang("messages.party_member_in_dungeon",
+                        "&c{player} já está em uma dungeon."), Map.of("{player}", member.getName())));
+                return false;
+            }
+            if (plugin.getAccessLimiter().check(id, dungeonId) != null) {
+                leader.sendMessage(apply(lang("messages.party_member_limited",
+                        "&c{player} ainda não pode entrar nessa torre de novo (espera ou limite diário)."),
+                        Map.of("{player}", member.getName())));
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean checkAccessOnly(Player player, String dungeonId) {
@@ -253,42 +294,22 @@ public final class MenuListener implements Listener {
             return false;
         }
 
-        return true;
-    }
+        String limited = plugin.getAccessLimiter().check(player.getUniqueId(), dungeonId);
+        if (limited == null) return true;
 
-    private boolean consumeAccess(Player player, String dungeonId) {
-        if (plugin.getAccessLimiter().isEnabled(dungeonId)) {
-            String result = plugin.getAccessLimiter().checkAndMark(player.getUniqueId(), dungeonId);
-            if (result != null) {
-                if (result.startsWith("cooldown:")) {
-                    String left = result.substring("cooldown:".length());
-                    player.sendMessage(apply(
-                            lang("messages.enter_cooldown", "&cAguarde &f{seconds}s &cpara entrar novamente."),
-                            Map.of("{seconds}", left)
-                    ));
-                } else {
-                    player.sendMessage(lang("messages.enter_daily_limit",
-                            "&cVocê atingiu o limite diário dessa torre."));
-                }
-                return false;
-            }
+        if (limited.startsWith("cooldown:")) {
+            player.sendMessage(apply(
+                    lang("messages.enter_cooldown", "&cAguarde &f{seconds}s &cpara entrar novamente."),
+                    Map.of("{seconds}", limited.substring("cooldown:".length()))));
+        } else {
+            player.sendMessage(lang("messages.enter_daily_limit", "&cVocê atingiu o limite diário dessa torre."));
         }
-
-        boolean requireKey = plugin.getKeyManager().requiresKey(dungeonId);
-        if (requireKey && plugin.getKeyManager().consumeKeyOnEnter(dungeonId)) {
-            if (!plugin.getKeyManager().consumeOneKey(player, dungeonId)) {
-                player.sendMessage(lang("messages.need_key_to_enter",
-                        "&cVocê precisa da chave para entrar nessa torre."));
-                return false;
-            }
-        }
-
-        return true;
+        return false;
     }
 
     /**
      * Checa o item-restriction de TODOS os membros online da party (não só
-     * o líder, que já foi checado em checkAccessAndConsumeIfNeeded). Se
+     * o líder, que já foi checado em checkAccessOnly). Se
      * algum membro estiver com item bloqueado/acima do limite, avisa o
      * líder (quem clicou pra iniciar) com o nome de quem está com problema,
      * avisa o próprio membro também, e bloqueia a entrada de todo mundo.

@@ -2,10 +2,13 @@ package com.eternity.infinitytower.key;
 
 import com.eternity.infinitytower.InfinityTower;
 import org.bukkit.Material;
+import org.bukkit.block.Container;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.*;
 
@@ -77,11 +80,27 @@ public final class ItemRestrictionManager {
         return null;
     }
 
+    /** Inventário inteiro (getContents() já inclui armadura e mão secundária) + o que está dentro de shulker/bundle. */
     private List<ItemStack> allItems(Player player) {
-        PlayerInventory inv = player.getInventory();
-        List<ItemStack> items = new ArrayList<>(Arrays.asList(inv.getContents()));
-        items.add(inv.getItemInOffHand());
+        List<ItemStack> items = new ArrayList<>();
+        collect(player.getInventory().getContents(), items, 0);
         return items;
+    }
+
+    private void collect(ItemStack[] contents, List<ItemStack> out, int depth) {
+        for (ItemStack item : contents) {
+            if (item == null || item.getType().isAir()) continue;
+            out.add(item);
+            if (depth >= 4 || !item.hasItemMeta()) continue;
+
+            ItemMeta meta = item.getItemMeta();
+            if (meta instanceof BundleMeta bundle) {
+                collect(bundle.getItems().toArray(new ItemStack[0]), out, depth + 1);
+            } else if (meta instanceof BlockStateMeta bsm && bsm.hasBlockState()
+                    && bsm.getBlockState() instanceof Container container) {
+                collect(container.getInventory().getContents(), out, depth + 1);
+            }
+        }
     }
 
     private Material parse(String name) {

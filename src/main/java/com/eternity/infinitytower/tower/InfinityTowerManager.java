@@ -31,8 +31,8 @@ public final class InfinityTowerManager {
     /**
      * ✅ SOLO
      */
-    public void startSolo(Player player, String dungeonId) {
-        sessionManager.createSoloSession(player, dungeonId);
+    public com.eternity.infinitytower.tower.session.DungeonSession startSolo(Player player, String dungeonId) {
+        return sessionManager.createSoloSession(player, dungeonId);
     }
 
     /**

@@ -41,4 +41,12 @@ public final class TowerMobListener implements Listener {
         // delega pro manager
         plugin.getInfinityTowerManager().handleMobDeath(entity);
     }
+
+    @EventHandler
+    public void onEntitiesLoad(org.bukkit.event.world.EntitiesLoadEvent event) {
+        var sessions = plugin.getInfinityTowerManager().getSessionManager();
+        for (var entity : event.getEntities()) {
+            if (entity instanceof LivingEntity living) sessions.handleEntityLoad(living);
+        }
+    }
 }

@@ -29,6 +29,10 @@ public final class PlayerStatsRepository {
         String winsCol = party ? "party_wins" : "solo_wins";
         String lossCol = party ? "party_losses" : "solo_losses";
 
+        // a primeira run do jogador entra pelo INSERT, então já precisa contar aqui
+        String counts = "1," + (finished ? "1,0" : "0,1");
+        String firstRow = party ? "0,0,0," + counts : counts + ",0,0,0";
+
         String sql;
 
         if (db.isMySQL()) {
@@ -36,7 +40,7 @@ public final class PlayerStatsRepository {
             sql =
                 "INSERT INTO itower_player_stats " +
                 "(uuid, solo_runs, solo_wins, solo_losses, party_runs, party_wins, party_losses, updated_at) " +
-                "VALUES (?,0,0,0,0,0,0,?) " +
+                "VALUES (?," + firstRow + ",?) " +
                 "ON DUPLICATE KEY UPDATE " +
                 runsCol + " = " + runsCol + " + 1, " +
                 (finished
@@ -49,7 +53,7 @@ public final class PlayerStatsRepository {
             sql =
                 "INSERT INTO itower_player_stats " +
                 "(uuid, solo_runs, solo_wins, solo_losses, party_runs, party_wins, party_losses, updated_at) " +
-                "VALUES (?,0,0,0,0,0,0,?) " +
+                "VALUES (?," + firstRow + ",?) " +
                 "ON CONFLICT(uuid) DO UPDATE SET " +
                 runsCol + " = " + runsCol + " + 1, " +
                 (finished

@@ -34,8 +34,12 @@ public final class PlayerStateGuard {
         this.markerKey = new NamespacedKey(plugin, "active_dungeon");
     }
 
+    // quem podia voar ao entrar (VIP com /fly) volta podendo; a dungeon desliga o voo
+    private final java.util.Set<UUID> couldFly = new java.util.HashSet<>();
+
     /** Marca o jogador como "dentro de uma dungeon" (dungeonId|arena|sessão). */
     void mark(Player p, DungeonSession s) {
+        if (p.getGameMode() == GameMode.SURVIVAL && p.getAllowFlight()) couldFly.add(p.getUniqueId());
         try {
             p.getPersistentDataContainer().set(markerKey, PersistentDataType.STRING,
                     s.getDungeonId() + "|" + s.getArenaIndex() + "|" + s.getSessionId());
@@ -93,12 +97,14 @@ public final class PlayerStateGuard {
         // tudo pro client. Foi exatamente isso (creative -> survival na mão) que destravou a
         // jogadora em 2026-08-22; /gamemode survival em quem já está em survival não faz nada.
         UUID id = p.getUniqueId();
+        final boolean fly = couldFly.remove(id);
         Runnable resync = () -> {
             Player online = Bukkit.getPlayer(id);
             if (online == null || !online.isOnline()) return;
             if (plugin.getInfinityTowerManager() != null
                     && plugin.getInfinityTowerManager().getSessionManager().isInSession(online)) return;
             hardResync(online);
+            if (fly && online.getGameMode() == GameMode.SURVIVAL) online.setAllowFlight(true);
         };
         if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, resync);
         else resync.run();

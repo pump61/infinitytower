@@ -30,7 +30,7 @@ public final class DungeonSession {
 
     public static final String TAG_PREFIX = "itower_session:";
 
-    public enum EndReason { LEAVE, DISCONNECT, FINISH, ERROR, SHUTDOWN }
+    public enum EndReason { LEAVE, DISCONNECT, FINISH, DEFEAT, ERROR, SHUTDOWN }
 
     private final InfinityTower plugin;
     private final UUID sessionId = UUID.randomUUID();
@@ -47,6 +47,25 @@ public final class DungeonSession {
     private EndReason endReason = null;
 
     private final Set<UUID> mobs = new HashSet<>();
+
+    // último lugar onde cada mob foi visto: diferencia "morreu/sumiu" de "chunk descarregou"
+    private final Map<UUID, Location> mobLastSeen = new HashMap<>();
+    // chunks que seguramos carregados porque tinha mob nosso lá dentro
+    private final Set<Chunk> heldChunks = new HashSet<>();
+
+    // config congelada no início: /tower admin reload não pode mudar uma run em andamento
+    private final FileConfiguration cfg;
+
+    // quantos ENTRARAM (define SOLO/PARTY nas estatísticas, mesmo que alguém saia no meio)
+    private int initialSize = 0;
+
+    // último andar limpo: a vitória já está gravada, só falta a contagem de coleta
+    private boolean completed = false;
+
+    // devolve chave/limite se a run acabar por culpa do servidor (ERROR/SHUTDOWN)
+    private Runnable refund = null;
+
+    private boolean warnedOutside = false;
     private final List<Location> floorSpawnPoints = new ArrayList<>();
 
     // ✅ mob (vanilla type: X OU mythic: X) -> entrada "mobs" da config do andar de
@@ -98,6 +117,19 @@ public final class DungeonSession {
         this.plugin = plugin;
         this.dungeonId = dungeonId;
         this.arenaIndex = Math.max(1, arenaIndex);
+        this.cfg = plugin.getDungeonRegistry().getDungeon(dungeonId);
+    }
+
+    public boolean isCompleted() {
+        return completed;
+    }
+
+    public void setRefund(Runnable refund) {
+        this.refund = refund;
+    }
+
+    private boolean isPartyMode() {
+        return partyRun && initialSize >= 2;
     }
 
     public UUID getSessionId() {
@@ -150,6 +182,9 @@ public final class DungeonSession {
         UUID pid = player.getUniqueId();
         if (!players.contains(pid)) return;
 
+        // quem abandona antes do fim leva a derrota (antes não era registrado)
+        if (!completed) recordAbandon(pid);
+
         players.remove(pid);
         deadThisFloor.remove(pid);
         entrySpawnByPlayer.remove(pid);
@@ -163,6 +198,7 @@ public final class DungeonSession {
             forceAliveState(player);
 
             if (back != null) {
+                if (player.isDead()) forceRespawnNow(player); // teleporte em jogador morto é ignorado
                 player.teleport(back);
                 protectBackAfterTeleport(player, back);
             }
@@ -178,7 +214,7 @@ public final class DungeonSession {
     }
 
     private FileConfiguration dungeon() {
-        return plugin.getDungeonRegistry().getDungeon(dungeonId);
+        return cfg;
     }
 
     public boolean isPlayerInThisSession(UUID playerId) {
@@ -384,7 +420,7 @@ public final class DungeonSession {
     private void failDungeonAllDead() {
         if (ended) return;
         broadcast(fullMsg("dungeon_all_dead", "&cTodos morreram. A dungeon falhou!"));
-        end(EndReason.ERROR);
+        end(EndReason.DEFEAT);
     }
 
     // =========================
@@ -398,7 +434,8 @@ public final class DungeonSession {
 
         deadThisFloor.add(player.getUniqueId());
 
-        if (allOnlinePlayersDeadThisFloor()) {
+        // depois da vitória, morrer durante a coleta não desfaz a run
+        if (!completed && allOnlinePlayersDeadThisFloor()) {
             Bukkit.getScheduler().runTask(plugin, this::failDungeonAllDead);
             return;
         }
@@ -412,8 +449,7 @@ public final class DungeonSession {
             }
 
             Bukkit.getScheduler().runTask(plugin, () -> {
-                if (ended) return;
-                if (!player.isOnline()) return;
+                if (!isStillDead(player)) return;
 
                 forceSpectatorState(player);
 
@@ -434,8 +470,7 @@ public final class DungeonSession {
             if (spec != null) event.setRespawnLocation(spec);
 
             Bukkit.getScheduler().runTask(plugin, () -> {
-                if (ended) return;
-                if (!player.isOnline()) return;
+                if (!isStillDead(player)) return;
                 forceSpectatorState(player);
                 Location s = getSpectatorLocation();
                 if (s != null) player.teleport(s);
@@ -453,6 +488,16 @@ public final class DungeonSession {
             forceAliveState(player);
             if (to != null) player.teleport(to);
         });
+    }
+
+    /**
+     * As tarefas acima rodam alguns ticks depois da morte: nesse meio tempo o jogador pode ter saído
+     * da run ou o próximo andar pode ter começado (todo mundo revive). Sem isso ele virava espectador
+     * fora da hora.
+     */
+    private boolean isStillDead(Player player) {
+        UUID pid = player.getUniqueId();
+        return !ended && player.isOnline() && players.contains(pid) && deadThisFloor.contains(pid);
     }
 
     private void forceSpectatorState(Player p) {
@@ -481,6 +526,12 @@ public final class DungeonSession {
         // dungeon, por PlayerStateGuard.release().
     }
 
+    /** Começo de andar: só quem estava morto é "revivido"; os vivos não perdem poção nem efeito. */
+    private void readyForFloor(Player p) {
+        if (p.getGameMode() == GameMode.SURVIVAL) return;
+        forceAliveState(p);
+    }
+
     private Location getSpectatorLocation() {
         for (UUID pid : new ArrayList<>(players)) {
             if (deadThisFloor.contains(pid)) continue;
@@ -503,11 +554,7 @@ public final class DungeonSession {
     }
 
     private void forceRespawnNow(Player p) {
-        try {
-            Object spigot = p.spigot();
-            Method respawn = spigot.getClass().getMethod("respawn");
-            respawn.invoke(spigot);
-        } catch (Throwable ignored) {}
+        p.spigot().respawn();
     }
 
     // =========================
@@ -515,6 +562,8 @@ public final class DungeonSession {
     // =========================
 
     public void start() {
+        initialSize = players.size();
+
         final FileConfiguration dungeonCfg = dungeon();
         if (dungeonCfg == null) {
             broadcast(fullMsg("dungeon_not_found", "&cDungeon não encontrada: &f{dungeon}", Map.of("dungeon", dungeonId)));
@@ -532,7 +581,7 @@ public final class DungeonSession {
 
         sendDungeonTitleToAll(dungeonCfg, "titles.on_enter.title", "titles.on_enter.subtitle", 1, startDelay);
 
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> guarded("entrada", () -> {
             if (ended) return;
 
             entrySpawnByPlayer.clear();
@@ -563,10 +612,25 @@ public final class DungeonSession {
 
             Bukkit.getScheduler().runTaskLater(plugin, this::startFloor, startDelay * 20L);
 
-        }, tpDelay * 20L);
+        }), tpDelay * 20L);
+    }
+
+    /** Exceção numa tarefa agendada deixaria a sessão parada pra sempre: encerra e devolve a chave. */
+    private void guarded(String step, Runnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Falha na etapa '" + step + "' da dungeon " + dungeonId + " (andar " + floor + "), encerrando", t);
+            end(EndReason.ERROR);
+        }
     }
 
     private void startFloor() {
+        guarded("início de andar", this::startFloorUnsafe);
+    }
+
+    private void startFloorUnsafe() {
         if (ended) return;
         transitioning = false;
 
@@ -615,7 +679,7 @@ public final class DungeonSession {
                 Location entry = floorSpawnList.get(i % floorSpawnList.size());
                 i++;
 
-                forceAliveState(p);
+                readyForFloor(p);
                 p.teleport(entry);
             }
         } else {
@@ -623,7 +687,7 @@ public final class DungeonSession {
                 Location entry = floorSpawn != null ? floorSpawn : entrySpawnByPlayer.get(p.getUniqueId());
                 if (entry == null) entry = (towerEntrySpawn != null ? towerEntrySpawn : getFallbackSpawn());
 
-                forceAliveState(p);
+                readyForFloor(p);
                 if (entry != null) p.teleport(entry);
             });
         }
@@ -699,6 +763,7 @@ public final class DungeonSession {
                 return;
             }
 
+            bringBackPlayersOutside();
             pruneMobsSet();
             retargetMobsIfNeeded();
             updateMobsActionBar();
@@ -831,10 +896,75 @@ public final class DungeonSession {
         }
     }
 
+    /**
+     * Tira da contagem só quem morreu ou sumiu de verdade. Bukkit.getEntity() também devolve null
+     * quando o chunk do mob descarregou; antes isso contava como morto e limpava o andar sozinho.
+     */
     private void pruneMobsSet() {
         mobs.removeIf(uuid -> {
             Entity e = Bukkit.getEntity(uuid);
-            return (e == null || e.isDead() || !(e instanceof LivingEntity));
+            if (e != null) {
+                if (e.isDead() || !(e instanceof LivingEntity)) {
+                    mobLastSeen.remove(uuid);
+                    return true;
+                }
+                mobLastSeen.put(uuid, e.getLocation());
+                return false;
+            }
+
+            if (loadAround(mobLastSeen.get(uuid))) return false; // reaparece quando o chunk carregar
+            mobLastSeen.remove(uuid);
+            return true;
+        });
+    }
+
+    /**
+     * Segura carregados os chunks em volta de onde o mob estava (ele pode ter cruzado a borda entre
+     * uma checagem e outra). True se algum ainda não estava pronto, ou seja, se o mob pode estar nele.
+     */
+    private boolean loadAround(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        World w = loc.getWorld();
+        int cx = loc.getBlockX() >> 4, cz = loc.getBlockZ() >> 4;
+
+        boolean pending = false;
+        for (int x = cx - 1; x <= cx + 1; x++) {
+            for (int z = cz - 1; z <= cz + 1; z++) {
+                boolean loaded = w.isChunkLoaded(x, z);
+                if (loaded && w.getChunkAt(x, z).isEntitiesLoaded()) continue;
+                pending = true;
+                if (!loaded && w.addPluginChunkTicket(x, z, plugin)) heldChunks.add(w.getChunkAt(x, z));
+            }
+        }
+        return pending;
+    }
+
+    private void releaseChunks() {
+        for (Chunk c : heldChunks) c.getWorld().removePluginChunkTicket(c.getX(), c.getZ(), plugin);
+        heldChunks.clear();
+    }
+
+    /** Mob dessa sessão que ainda conta no andar atual? (o resto é sobra e pode ser removido) */
+    public boolean isTracking(UUID mobId) {
+        return mobs.contains(mobId);
+    }
+
+    /** Está no mundo da arena do andar atual. Sem local conhecido, não dá pra dizer que não está. */
+    private boolean isInArenaWorld(Player p) {
+        return currentFloorSpawn == null || currentFloorSpawn.getWorld() == null
+                || currentFloorSpawn.getWorld().equals(p.getWorld());
+    }
+
+    /** Quem saiu do mundo da arena sem /tower leave (teleporte de outro plugin, portal...) volta pro andar. */
+    private void bringBackPlayersOutside() {
+        forEachOnline(p -> {
+            if (deadThisFloor.contains(p.getUniqueId()) || p.isDead() || isInArenaWorld(p)) return;
+            if (!warnedOutside) {
+                warnedOutside = true;
+                plugin.getLogger().warning(p.getName() + " saiu da arena de " + dungeonId + " (foi pra "
+                        + p.getWorld().getName() + ") no andar " + floor + "; trazendo de volta.");
+            }
+            p.teleport(currentFloorSpawn);
         });
     }
 
@@ -910,6 +1040,7 @@ public final class DungeonSession {
                 if (uuid == null) continue;
 
                 mobs.add(uuid);
+                mobLastSeen.put(uuid, loc);
                 vanillaMobEntries.put(uuid, mobEntry);
 
                 if (!tryTagMythicNow(uuid)) {
@@ -1115,6 +1246,8 @@ public final class DungeonSession {
     private void trackMob(LivingEntity entity) {
         entity.addScoreboardTag(TAG_PREFIX + sessionId.toString());
         mobs.add(entity.getUniqueId());
+        mobLastSeen.put(entity.getUniqueId(), entity.getLocation());
+        entity.setRemoveWhenFarAway(false); // despawn por distância contava como morte
 
         // ✅ já nasce perseguindo alguém da sessão, em vez de esperar a IA vanilla notar o player
         if (entity instanceof Mob mob) {
@@ -1129,7 +1262,9 @@ public final class DungeonSession {
 
     public void handleExternalMobSpawn(LivingEntity entity) {
         if (ended) return;
-        if (entity instanceof Player) return;
+        // armor stand, NPC e pet domesticado não são inimigos: rastrear um deles travaria o andar
+        if (!(entity instanceof Mob) || entity.hasMetadata("NPC")) return;
+        if (entity instanceof Tameable pet && pet.isTamed()) return;
 
         for (String t : entity.getScoreboardTags()) {
             if (t.startsWith(TAG_PREFIX)) return;
@@ -1207,6 +1342,8 @@ public final class DungeonSession {
         }
 
         mobs.remove(entity.getUniqueId());
+        mobLastSeen.remove(entity.getUniqueId());
+        if (transitioning) return;
         pruneMobsSet();
 
         if (mobs.isEmpty()) {
@@ -1515,6 +1652,10 @@ public final class DungeonSession {
 
             sendTitleToAll(titleRaw, subtitleRaw);
 
+            // grava já: sair, cair ou reiniciar durante a coleta não pode virar derrota
+            completed = true;
+            recordRunToDatabase(true, maxFloors, elapsedMs());
+
             startCompletionCountdown(getCompletionDelaySeconds(d), () -> finishDungeon(d));
             return;
         }
@@ -1534,51 +1675,58 @@ public final class DungeonSession {
     // =========================
 
     private void finishDungeon(FileConfiguration d) {
-        int maxFloors = d.getInt("max_floors", 10);
-        long durationMs = (runStartedAtMs > 0L) ? (System.currentTimeMillis() - runStartedAtMs) : 0L;
-        if (durationMs < 0) durationMs = 0;
-
-        recordRunToDatabase(true, maxFloors, durationMs);
+        if (!completed) { // max_floors menor que o andar atual (config estranha): grava aqui
+            completed = true;
+            recordRunToDatabase(true, d.getInt("max_floors", 10), elapsedMs());
+        }
 
         end(EndReason.FINISH);
     }
 
+    private long elapsedMs() {
+        return runStartedAtMs > 0L ? Math.max(0L, System.currentTimeMillis() - runStartedAtMs) : 0L;
+    }
+
+    /** Tudo que depende da sessão é copiado aqui; o banco roda em outra thread. */
     private void recordRunToDatabase(boolean finished, int reachedFloor, long durationMs) {
-        if (plugin.getDatabaseManager() == null || !plugin.getDatabaseManager().isConnected()) return;
+        var db = plugin.getDatabaseManager();
+        if (db == null || !db.isConnected()) return;
 
-        try {
-            UUID leader = (leaderUuid != null) ? leaderUuid : (players.isEmpty() ? null : players.iterator().next());
-            if (leader == null) return;
+        final Set<UUID> members = new LinkedHashSet<>(players);
+        final UUID leader = (leaderUuid != null) ? leaderUuid : (members.isEmpty() ? null : members.iterator().next());
+        if (leader == null) return;
+        final boolean party = isPartyMode();
 
-            PlayerStatsRepository statsRepo = plugin.getPlayerStatsRepository();
-            String membersCsv = RunHistoryRepository.membersCsv(players);
-            String partyKey = partyRun ? RunHistoryRepository.partyKey(players) : "";
+        db.runAsync(() -> {
+            for (UUID pid : members) plugin.getPlayerStatsRepository().recordRun(pid, party, finished);
 
-            for (UUID pid : new ArrayList<>(players)) {
-                statsRepo.recordRun(pid, partyRun, finished);
-            }
-
-            plugin.getTowerStatsRepository().recordRun(players, dungeonId, finished, reachedFloor, durationMs);
+            plugin.getTowerStatsRepository().recordRun(members, dungeonId, party, finished, reachedFloor, durationMs);
 
             plugin.getRunHistoryRepository().insertRun(
                     dungeonId,
                     finished,
                     reachedFloor,
                     durationMs,
-                    partyRun,
-                    partyKey,
-                    Math.max(1, players.size()),
+                    party,
+                    party ? RunHistoryRepository.partyKey(members) : "",
+                    Math.max(1, members.size()),
                     leader,
-                    membersCsv
+                    RunHistoryRepository.membersCsv(members)
             );
+        });
+    }
 
-        } catch (Throwable t) {
-            plugin.getLogger().warning(log(
-                    "dungeon.database_record_failed",
-                    "recordRunToDatabase falhou: {err}",
-                    Map.of("err", String.valueOf(t.getMessage()))
-            ));
-        }
+    private void recordAbandon(UUID pid) {
+        var db = plugin.getDatabaseManager();
+        if (db == null || !db.isConnected() || runStartedAtMs <= 0L) return;
+
+        final boolean party = isPartyMode();
+        final int reached = floor;
+        final long duration = elapsedMs();
+        db.runAsync(() -> {
+            plugin.getPlayerStatsRepository().recordRun(pid, party, false);
+            plugin.getTowerStatsRepository().recordRun(Set.of(pid), dungeonId, party, false, reached, duration);
+        });
     }
 
     // =========================
@@ -1595,6 +1743,8 @@ public final class DungeonSession {
 
     public void end(EndReason reason) {
         if (ended) return;
+        // já venceu: o que quer que encerre a contagem de coleta, a run terminou
+        if (completed) reason = EndReason.FINISH;
         ended = true;
         endReason = reason;
 
@@ -1610,13 +1760,10 @@ public final class DungeonSession {
         // nenhum jeito de sair - nem relogar resolvia. Por isso todo o corpo
         // fica num try/finally com o removeSession() garantido no finally.
         try {
-            if (reason != EndReason.FINISH) {
-                FileConfiguration d = dungeon();
-                int reached = Math.max(0, this.floor);
-                long durationMs = (runStartedAtMs > 0L) ? (System.currentTimeMillis() - runStartedAtMs) : 0L;
-                if (runStartedAtMs > 0L && d != null) {
-                    recordRunToDatabase(false, reached, durationMs);
-                }
+            // falha do servidor (ERROR/SHUTDOWN) devolve a chave e não conta como derrota de ninguém
+            boolean serverFault = reason == EndReason.ERROR || reason == EndReason.SHUTDOWN;
+            if (reason != EndReason.FINISH && !serverFault && runStartedAtMs > 0L && dungeon() != null) {
+                recordRunToDatabase(false, Math.max(0, this.floor), elapsedMs());
             }
 
             announceSessionEnded(reason);
@@ -1635,6 +1782,7 @@ public final class DungeonSession {
             if (backFinal != null && backFinal.getWorld() != null) {
                 forEachOnline(p -> {
                     try {
+                        if (p.isDead()) forceRespawnNow(p); // teleporte em jogador morto é ignorado
                         forceAliveState(p);
                         p.teleport(backFinal);
                         protectBackAfterTeleport(p, backFinal);
@@ -1668,6 +1816,13 @@ public final class DungeonSession {
             t.printStackTrace();
         } finally {
             plugin.getInfinityTowerManager().getSessionManager().removeSession(this);
+            if (refund != null && (endReason == EndReason.ERROR || endReason == EndReason.SHUTDOWN)) {
+                try {
+                    refund.run();
+                } catch (Throwable t) {
+                    plugin.getLogger().log(java.util.logging.Level.SEVERE, "Falha ao devolver a chave de " + dungeonId, t);
+                }
+            }
         }
     }
 
@@ -1714,6 +1869,8 @@ public final class DungeonSession {
             if (e != null && !e.isDead()) e.remove();
         }
         mobs.clear();
+        mobLastSeen.clear();
+        releaseChunks();
     }
 
     // ✅ remove item/xp orb largados no chão perto de um ponto (drop de mob morto,
@@ -1749,7 +1906,7 @@ public final class DungeonSession {
             if (deadThisFloor.contains(pid)) continue;
 
             Player p = Bukkit.getPlayer(pid);
-            if (p == null || !p.isOnline()) continue;
+            if (p == null || !p.isOnline() || !isInArenaWorld(p)) continue;
 
             for (Map<?, ?> map : items) {
                 String typeName = map.get("type") != null ? String.valueOf(map.get("type")) : null;
@@ -1785,7 +1942,7 @@ public final class DungeonSession {
             if (deadThisFloor.contains(pid)) continue;
 
             Player p = Bukkit.getPlayer(pid);
-            if (p == null || !p.isOnline()) continue;
+            if (p == null || !p.isOnline() || !isInArenaWorld(p)) continue;
 
             for (String cmd : commands) {
                 if (cmd == null || cmd.isBlank()) continue;

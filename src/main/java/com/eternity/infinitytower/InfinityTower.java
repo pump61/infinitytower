@@ -95,7 +95,8 @@ public final class InfinityTower extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new MobFriendlyFireListener(this), this);
 
         // ✅ BLOQUEIA MOCHILAS DO SLIMEFUN DENTRO DA DUNGEON
-        getServer().getPluginManager().registerEvents(new TowerBackpackListener(this), this);
+        if (getServer().getPluginManager().isPluginEnabled("Slimefun"))
+            getServer().getPluginManager().registerEvents(new TowerBackpackListener(this), this);
 
         // ✅ BLOQUEIO DE COMANDOS NA DUNGEON (guarda referência p/ blockBackFor)
         this.commandWhitelistListener = new CommandWhitelistListener(this);
@@ -175,6 +176,15 @@ public final class InfinityTower extends JavaPlugin {
         } catch (Exception ignored) {}
 
         return false;
+    }
+
+    /** /tower admin reload: config, textos, menus e dungeons. Runs em andamento seguem com a config com que começaram. */
+    public void reloadAll() {
+        reloadConfig();
+        ensureLangFile();
+        loadLang();
+        menuManager.reload();
+        dungeonRegistry.reload();
     }
 
     private void loadLang() {

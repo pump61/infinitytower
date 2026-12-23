@@ -17,7 +17,7 @@ public final class PartyManager {
     private final InfinityTower plugin;
 
     // player -> party
-    private final Map<UUID, Party> partyByPlayer = new HashMap<>();
+    private final Map<UUID, Party> partyByPlayer = new java.util.concurrent.ConcurrentHashMap<>();
 
     // invited -> invite info
     private final Map<UUID, Invite> invites = new HashMap<>();
@@ -87,7 +87,7 @@ public final class PartyManager {
 
         // se ficou só 1 (ou 0) dissolve
         if (party.size() <= 1) {
-            disbandParty(party);
+            dissolve(party);
             return;
         }
 
@@ -122,27 +122,27 @@ public final class PartyManager {
         disbandParty(party);
     }
 
+    /** Líder desfez a party (comando ou desconexão): a run da party acaba junto. */
     public void disbandParty(Party party) {
         if (party == null) return;
+        List<UUID> members = new ArrayList<>(party.getMembers());
 
-        // avisa antes (mantém membros no objeto)
-        broadcastParty(party, "party_disbanded");
+        dissolve(party);
 
-        // ✅ ninguém deve continuar preso numa run cuja party não existe mais
-        for (UUID m : new ArrayList<>(party.getMembers())) {
+        for (UUID m : members) {
             Player p = Bukkit.getPlayer(m);
             if (p != null && p.isOnline()) syncDungeonSessionLeave(p);
         }
+    }
 
-        // remove mappings e convites
+    /**
+     * Só apaga a party, sem tocar em dungeon nenhuma. Usado quando sobra 1 pessoa: antes isso
+     * encerrava a run de quem ficou só porque o parceiro caiu.
+     */
+    private void dissolve(Party party) {
+        broadcastParty(party, "party_disbanded");
         removeMappings(party);
-
-        // limpa membros do objeto (opcional, mas evita reuso acidental)
-        try {
-            for (UUID m : new ArrayList<>(party.getMembers())) {
-                party.remove(m);
-            }
-        } catch (Throwable ignored) {}
+        for (UUID m : new ArrayList<>(party.getMembers())) party.remove(m);
     }
 
     private void removeMappings(Party party) {
@@ -165,8 +165,14 @@ public final class PartyManager {
     private void syncDungeonSessionLeave(Player player) {
         try {
             var sessionManager = plugin.getInfinityTowerManager().getSessionManager();
-            if (sessionManager != null) sessionManager.leavePlayer(player);
-        } catch (Throwable ignored) {}
+            var session = sessionManager.getSession(player);
+            // run SOLO não tem nada a ver com a party: sair da party não pode encerrar ela
+            // (e run já vencida segue até o fim da coleta do loot)
+            if (session != null && session.isPartyRun() && !session.isCompleted()) sessionManager.leavePlayer(player);
+        } catch (Throwable t) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "Falha ao tirar " + player.getName() + " da dungeon ao sair da party", t);
+        }
     }
 
     // =========================
@@ -186,23 +192,14 @@ public final class PartyManager {
 
         Party party = partyByPlayer.get(inviterId);
 
-        // cria party se não existe
-        if (party == null) {
-            party = new Party(inviterId);
-
-            // ✅ garante mapeamento do líder também
-            partyByPlayer.put(inviterId, party);
-        } else {
-            // ✅ garante que o líder está mapeado (segurança)
-            partyByPlayer.put(inviterId, party);
-        }
-
-        if (!party.isLeader(inviterId)) {
+        // a party só é criada quando o convidado aceita (ver accept): criar aqui deixava quem
+        // convidou preso numa party de 1 pessoa se o convite fosse recusado ou expirasse
+        if (party != null && !party.isLeader(inviterId)) {
             inviter.sendMessage(fullMsg("party_only_leader_invite"));
             return;
         }
 
-        if (party.size() >= maxSize) {
+        if (party != null && party.size() >= maxSize) {
             inviter.sendMessage(fullMsg("party_full", Map.of("max", String.valueOf(maxSize))));
             return;
         }
@@ -387,7 +384,7 @@ public final class PartyManager {
         syncDungeonSessionLeave(player);
 
         if (party.size() <= 1) {
-            disbandParty(party);
+            dissolve(party);
             return;
         }
 
@@ -447,7 +444,7 @@ public final class PartyManager {
         syncDungeonSessionLeave(target);
 
         if (party.size() <= 1) {
-            disbandParty(party);
+            dissolve(party);
             return;
         }
 
@@ -482,6 +479,13 @@ public final class PartyManager {
         }
 
         party.setLeader(target.getUniqueId());
+
+        // o líder da run acompanha o da party
+        var session = plugin.getInfinityTowerManager().getSessionManager().getSession(currentLeader);
+        if (session != null && session.isPartyRun() && session.isPlayerInThisSession(target.getUniqueId())) {
+            session.setPartyRun(true, target.getUniqueId());
+        }
+
         broadcastParty(party, "party_leadership_transferred", Map.of("player", target.getName()));
     }
 
